@@ -1,6 +1,6 @@
 {
-  "name": "MUEBLEAPP",
-  "short_name": "MUEBLEAPP",
+  "name": "AMUEBLAPP",
+  "short_name": "AMUEBLAPP",
   "description": "Muebles, precios y gastos de la casa",
   "start_url": "./",
   "scope": "./",
