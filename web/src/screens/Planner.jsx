@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { Header, Photo, go } from '../ui'
+import { Header, Photo, go, Chips } from '../ui'
 import { eur, paid, linePrice, pendingPlan, discountPct, changePct } from '../util'
 
 export default function Planner({ data, household }) {
@@ -15,23 +15,22 @@ export default function Planner({ data, household }) {
   const roomOf = i => data.rooms.find(r => r.id === i.room_id)
   return (
     <div className="page">
-      <Header title="💡 ¿Qué compro?" onBack />
-      <section className="card form">
-        <label>Tengo para gastar (€)<input type="number" inputMode="decimal" value={budget} onChange={e => setBudget(e.target.value)} /></label>
-        <label>En<select value={room} onChange={e => setRoom(e.target.value)}><option value="">Toda la casa</option>
-          {[...data.rooms].sort((a, b) => a.position - b.position).map(r => <option key={r.id} value={r.id}>{r.icon} {r.name}</option>)}</select></label>
+      <Header title="¿Qué compramos?" onBack />
+      <section className="form">
+        <label>Tenemos para gastar (€)<input type="number" inputMode="decimal" value={budget} onChange={e => setBudget(e.target.value)} style={{ font: '400 40px var(--serif)', padding: '10px 14px' }} /></label>
+        <div className="lbl">En<Chips value={room} onChange={setRoom} options={[['', 'Toda la casa'], ...[...data.rooms].sort((a, b) => a.position - b.position).map(r => [r.id, r.name])]} /></div>
         <small className="muted">Elige primero lo de prioridad alta y lo que está de oferta. De cada grupo de alternativas coge la más barata.</small>
       </section>
-      <h3 className="sec">Os da para {pick.length} muebles · sobran {eur(left, 0)}</h3>
+      <div className="sec"><h3>Os da para {pick.length} muebles</h3><span className="muted tiny">sobran {eur(left, 0)}</span></div>
       <div className="list">{pick.map(i => (
         <button key={i.id} className="row" onClick={() => go('/item/' + i.id)}>
-          <Photo src={i.image_url} size={48} icon={roomOf(i)?.icon} />
-          <div className="row-m"><b>{i.name}</b><small>{roomOf(i)?.icon} {roomOf(i)?.name}{deal(i) >= 1 ? ` · 🔥 −${Math.round(deal(i))} %` : ''}{i.priority === 1 ? ' · 🔴 prioridad alta' : ''}</small></div>
+          <Photo src={i.image_url} size={48} />
+          <div className="row-m"><b>{i.name}</b><small>{roomOf(i)?.name}{deal(i) >= 1 ? ` · −${Math.round(deal(i))} %` : ''}{i.priority === 1 ? ' · prioridad alta' : ''}</small></div>
           <div className="row-p"><b>{eur(linePrice(i), 0)}</b></div>
         </button>))}
       </div>
       {skip.length > 0 && <>
-        <h3 className="sec">No entra ahora ({skip.length})</h3>
+        <div className="sec"><h3>No entra ahora</h3><span className="muted tiny">{skip.length}</span></div>
         <p className="muted tiny">Los más baratos que se quedan fuera: {skip.sort((a, b) => linePrice(a) - linePrice(b)).slice(0, 3).map(i => `${i.name} (${eur(linePrice(i), 0)})`).join(', ')}. Pon un precio objetivo en ellos y os avisaremos si bajan.</p>
       </>}
     </div>

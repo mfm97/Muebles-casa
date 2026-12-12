@@ -1,5 +1,5 @@
 import { useEffect } from 'react'
-import { Header, Empty, go } from '../ui'
+import { Header, Empty, go, Icon } from '../ui'
 import { ago } from '../util'
 
 export default function Alerts({ data, api }) {
@@ -11,8 +11,8 @@ export default function Alerts({ data, api }) {
   }, [])
   return (
     <div className="page">
-      <Header title="🔔 Avisos" onBack right={<button className="icon-btn" onClick={() => go('/ajustes')} aria-label="Configurar">⚙️</button>} />
-      {list.length === 0 ? <Empty icon="🔕" title="Sin avisos todavía">Aquí aparecerán las bajadas y subidas de precio, ofertas y avisos de stock. Configúralos en Ajustes.</Empty> :
+      <Header title="Avisos" onBack right={<button className="icon-btn" onClick={() => go('/ajustes')} aria-label="Configurar"><Icon n="gear" /></button>} />
+      {list.length === 0 ? <Empty icon="bell" title="Sin avisos todavía">Aquí aparecerán las bajadas y subidas de precio, ofertas y avisos de stock. Configúralos en Ajustes.</Empty> :
         <div className="list">{list.map(n => (
           <button key={n.id} className={'row' + (n.read ? '' : ' unread')} onClick={() => n.item_id && go('/item/' + n.item_id)}>
             <div className="row-m"><b>{n.title}</b><small>{n.body}</small><small className="muted">{ago(n.created_at)}</small></div>

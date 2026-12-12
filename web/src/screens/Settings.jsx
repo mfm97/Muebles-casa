@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import * as db from '../db'
-import { Header, Toggle, go } from '../ui'
+import { Header, Toggle, go, Icon } from '../ui'
 import seed from '../seed.json'
 import { storeFromUrl } from '../util'
 
@@ -42,10 +42,10 @@ export default function Settings({ data, api, user, household }) {
 
   return (
     <div className="page">
-      <Header title="Ajustes" />
+      <Header title="Ajustes" onBack />
 
       <section className="card">
-        <h2>🔔 Notificaciones</h2>
+        <h2>Avisos</h2>
         <Toggle label="Recibir avisos en este móvil" hint={support || (push ? 'Activado' : 'Desactivado')} checked={push} disabled={!!support || busy || push === null} onChange={togglePush} />
         {pushMsg && <p className="tiny">{pushMsg}</p>}
         <p className="muted tiny">Avísame cuando…</p>
@@ -63,23 +63,24 @@ export default function Settings({ data, api, user, household }) {
       </section>
 
       <section className="card form">
-        <h2>🏡 Casa</h2>
+        <h2>Casa</h2>
         <label>Nombre<input value={h.name} onChange={e => setH({ ...h, name: e.target.value })} /></label>
         <div className="two">
           <label>Presupuesto total (€)<input type="number" inputMode="decimal" value={h.budget} onChange={e => setH({ ...h, budget: e.target.value })} /></label>
           <label>Fecha objetivo<input type="date" value={h.target_date} onChange={e => setH({ ...h, target_date: e.target.value })} /></label>
         </div>
-        <button className="btn primary" onClick={() => api.saveHousehold({ name: h.name, budget: h.budget === '' ? null : Number(h.budget), target_date: h.target_date || null })}>Guardar</button>
+        <button className="btn primary big" onClick={() => api.saveHousehold({ name: h.name, budget: h.budget === '' ? null : Number(h.budget), target_date: h.target_date || null })}>Guardar</button>
         <label>Tu nombre<input value={myName} onBlur={() => !db.DEMO && myName !== me?.display_name && db.supabase.from('members').update({ display_name: myName }).eq('user_id', user.id).eq('household_id', household.id).then(api.reload)} onChange={e => setMyName(e.target.value)} /></label>
         <p className="tiny">Personas: {data.members.map(m => m.display_name || 'Sin nombre').join(', ')}</p>
-        {!db.DEMO && <div className="invite"><span>Código para invitar: <b>{household.invite_code}</b></span><button className="btn small" onClick={share}>Compartir</button></div>}
+        {!db.DEMO && <div className="invite"><span><small>Código para invitar</small><br /><b>{household.invite_code}</b></span><button className="btn small primary" onClick={share}><Icon n="share" />Compartir</button></div>}
       </section>
 
       <section className="card">
-        <h2>🧰 Más</h2>
-        <button className="row" onClick={() => go('/estancias')}><span className="row-i">🚪</span><div className="row-m"><b>Gestionar estancias</b></div></button>
-        <button className="row" disabled={busy} onClick={importSeed}><span className="row-i">📥</span><div className="row-m"><b>Importar nuestra lista original</b><small>{seed.length} muebles de vuestra lista de 12/12/2026</small></div></button>
-        <button className="row" onClick={() => db.auth.signOut().then(() => location.reload())}><span className="row-i">🚪</span><div className="row-m"><b>Cerrar sesión</b><small>{db.DEMO ? 'Modo prueba' : user.email}</small></div></button>
+        <h2>Más</h2>
+        <button className="row" onClick={() => go('/estancias')}><span className="row-i"><Icon n="rooms" /></span><div className="row-m"><b>Gestionar estancias</b></div></button>
+        <button className="row" onClick={() => go('/varios')}><span className="row-i"><Icon n="layers" /></span><div className="row-m"><b>Añadir varios o importar una lista</b><small>Pega enlaces o una lista de texto con estancias y precios</small></div></button>
+        <button className="row" disabled={busy} onClick={importSeed}><span className="row-i"><Icon n="download" /></span><div className="row-m"><b>Importar nuestra lista original</b><small>{seed.length} muebles de vuestra lista de 12/12/2026</small></div></button>
+        <button className="row" onClick={() => db.auth.signOut().then(() => location.reload())}><span className="row-i"><Icon n="out" /></span><div className="row-m"><b>Cerrar sesión</b><small>{db.DEMO ? 'Modo prueba' : user.email}</small></div></button>
       </section>
       <p className="muted center tiny">Para instalarla: en iPhone, Safari → Compartir → "Añadir a pantalla de inicio". En Android, Chrome → menú ⋮ → "Instalar app".</p>
     </div>

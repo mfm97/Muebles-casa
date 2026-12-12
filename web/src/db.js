@@ -225,3 +225,30 @@ export async function disablePush() {
     await sub.unsubscribe()
   }
 }
+
+// Lee nombre, foto y precio de un enlace al momento (desde el servidor de la base de datos)
+export async function previewUrl(url) {
+  if (DEMO) return {}
+  const { data, error } = await supabase.rpc('preview_url', { p_url: url })
+  if (error) return { error: error.message }
+  const r = data || {}
+  return {
+    name: r.name ? cleanName(r.name) : null,
+    image: r.image ? (r.image.startsWith('//') ? 'https:' + r.image : r.image) : null,
+    price: toNum(r.price),
+    in_stock: r.availability ? !/outofstock|soldout|discontinued/.test(r.availability) : null,
+    error: r.error,
+  }
+}
+function cleanName(n) {
+  return n.replace(/&amp;/g, '&').replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/\s*[|\-–]\s*(SKLUM|Sklum|Decowood|Homary|PcComponentes|Kave Home|IKEA|Themasie|Create)[^|]*$/i, '').trim()
+}
+export function toNum(v) {
+  if (v == null || v === '') return null
+  if (typeof v === 'number') return v
+  let s = String(v).replace(/[^\d.,]/g, '')
+  if (s.includes(',') && s.includes('.')) s = s.lastIndexOf(',') > s.lastIndexOf('.') ? s.replace(/\./g, '').replace(',', '.') : s.replace(/,/g, '')
+  else if (s.includes(',')) s = s.replace(',', '.')
+  const n = parseFloat(s)
+  return isNaN(n) ? null : n
+}

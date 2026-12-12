@@ -1,6 +1,7 @@
-import { Header, Bar, go, Empty } from '../ui'
+import { Header, go, Empty, Icon, ProductCard, Collage, Meter } from '../ui'
 import { eur, paid, linePrice, pendingPlan, changePct, discountPct, ago } from '../util'
-import ItemRow from './ItemRow'
+
+const SHADES = ['var(--lime)', '#9fbf3a', '#6e8a24', '#c9c4b8', '#a39d90', '#7d776b', '#5a554b', '#e8e2d0', '#d0c8b0']
 
 export default function Home({ data, household, user }) {
   const items = data.items
@@ -11,66 +12,77 @@ export default function Home({ data, household, user }) {
   const budget = household.budget
   const days = household.target_date ? Math.ceil((new Date(household.target_date) - new Date()) / 864e5) : null
   const rooms = [...data.rooms].sort((a, b) => a.position - b.position)
-  const deals = items.filter(i => i.status === 'pending' && ((changePct(i) ?? 0) <= -1 || (discountPct(i) ?? 0) >= 1))
-    .sort((a, b) => (changePct(a) ?? -discountPct(a)) - (changePct(b) ?? -discountPct(b))).slice(0, 5)
+  const deal = i => Math.max(discountPct(i) ?? 0, -(changePct(i) ?? 0))
+  const deals = items.filter(i => i.status === 'pending' && deal(i) >= 1).sort((a, b) => deal(b) - deal(a)).slice(0, 10)
+  const recent = [...items].filter(i => i.status === 'pending').sort((a, b) => (b.created_at || '').localeCompare(a.created_at || '')).slice(0, 8)
   const me = data.members.find(m => m.user_id === user.id)
-  const unread = data.notifications.filter(n => !n.read)
+  const unread = data.notifications.filter(n => !n.read).length
   const lastCheck = items.map(i => i.last_checked).filter(Boolean).sort().pop()
+  const total = spent + pendingTotal
+  const roomSpent = rooms.map((r, k) => ({ r, k, v: bought.filter(i => i.room_id === r.id).reduce((s, i) => s + paid(i), 0) })).filter(x => x.v > 0)
 
   return (
     <div className="page">
-      <Header title={`Hola${me?.display_name ? ', ' + me.display_name : ''} 👋`} sub={household.name}
-        right={<button className="icon-btn" onClick={() => go('/avisos')} aria-label="Avisos">🔔{unread.length > 0 && <em className="dot">{unread.length}</em>}</button>} />
+      <Header title={household.name} sub={me?.display_name ? `Hola, ${me.display_name}` : null}
+        right={<>
+          <button className="icon-btn" onClick={() => go('/avisos')} aria-label="Avisos"><Icon n="bell" />{unread > 0 && <span className="dot" />}</button>
+          <button className="avatar" onClick={() => go('/ajustes')} aria-label="Ajustes">{(me?.display_name || 'A')[0].toUpperCase()}</button>
+        </>} />
 
-      {items.length === 0 ? (
-        <Empty icon="🛋️" title="Aún no hay muebles">Pulsa ＋ para añadir el primero, o importa vuestra lista desde Ajustes.</Empty>
-      ) : (<>
-        <section className="card hero">
-          <div className="hero-row">
-            <div><small>Gastado</small><b className="big">{eur(spent, 0)}</b></div>
-            <div><small>Falta por comprar</small><b className="big soft">{eur(pendingTotal, 0)}</b></div>
+      {items.length === 0 ? (<>
+        <Empty title="Empezad a amueblar">Pega el enlace de un mueble con el botón + y se rellenan solos el nombre, la foto y el precio.</Empty>
+        <div className="quick">
+          <button onClick={() => go('/varios')}><Icon n="layers" />Añadir varios enlaces</button>
+          <button onClick={() => go('/ajustes')}><Icon n="download" />Importar nuestra lista</button>
+        </div>
+      </>) : (<>
+        <section className="hero">
+          <p className="eyebrow">Falta por comprar</p>
+          <p className="display">{eur(pendingTotal, 0)}</p>
+          <div className="hero-sub">
+            <div><span>Gastado</span><b>{eur(spent, 0)}</b></div>
+            {budget ? <div><span>Presupuesto</span><b>{eur(budget, 0)}</b></div> : null}
+            {budget ? <div><span>{total > budget ? 'Te pasas' : 'Sobra'}</span><b style={{ color: total > budget ? '#ff8a8d' : 'var(--lime)' }}>{eur(Math.abs(budget - total), 0)}</b></div> : null}
           </div>
-          {budget ? (<>
-            <Bar value={spent} max={budget} color="var(--accent)" />
-            <div className="hero-foot">
-              <span>Presupuesto {eur(budget, 0)}</span>
-              <span className={spent + pendingTotal > budget ? 'up' : 'down'}>
-                {spent + pendingTotal > budget ? `Te pasarías ${eur(spent + pendingTotal - budget, 0)}` : `Sobrarían ${eur(budget - spent - pendingTotal, 0)}`}
-              </span>
-            </div>
-          </>) : <button className="link" onClick={() => go('/ajustes')}>Fijar un presupuesto total →</button>}
-          {days != null && <div className="pill">{days > 0 ? `📅 Faltan ${days} días para la fecha objetivo` : days === 0 ? '📅 ¡Hoy es la fecha objetivo!' : `📅 Fecha objetivo superada hace ${-days} días`}</div>}
-          <button className="btn small" onClick={() => go('/plan')}>💡 ¿Qué compro con mi presupuesto?</button>
-        </section>
-
-        {deals.length > 0 && (
-          <section>
-            <h3 className="sec">🔥 Bajadas y ofertas</h3>
-            <div className="list">{deals.map(i => <ItemRow key={i.id} it={i} room={data.rooms.find(r => r.id === i.room_id)} showRoom />)}</div>
-          </section>
-        )}
-
-        <section>
-          <h3 className="sec">Por estancia</h3>
-          <div className="grid">
-            {rooms.map(r => {
-              const ri = items.filter(i => i.room_id === r.id)
-              if (!ri.length) return null
-              const s = ri.filter(i => i.status === 'bought').reduce((a, i) => a + paid(i), 0)
-              const p = pendingPlan(ri).reduce((a, i) => a + (linePrice(i) || 0), 0)
-              const nb = ri.filter(i => i.status === 'bought').length
-              return (
-                <button key={r.id} className="tile" onClick={() => go('/estancia/' + r.id)}>
-                  <span className="tile-i">{r.icon}</span><b>{r.name}</b>
-                  <small>{nb}/{ri.filter(i => i.status !== 'discarded').length} comprados</small>
-                  <Bar value={s} max={s + p} color="var(--accent)" />
-                  <small>{eur(s, 0)} de {eur(s + p, 0)}</small>
-                </button>
-              )
-            })}
+          <div className="stack" title="Gastado por estancia">
+            {roomSpent.map(x => <i key={x.r.id} style={{ width: (x.v / Math.max(total, budget || 0) * 100) + '%', background: SHADES[x.k % SHADES.length] }} />)}
           </div>
+          {days != null ? <span className="chip-lime">{days > 0 ? `Faltan ${days} días para la fecha objetivo` : days === 0 ? 'Hoy es la fecha objetivo' : `Fecha objetivo superada hace ${-days} días`}</span>
+            : !budget && <button className="chip-lime" style={{ border: 0 }} onClick={() => go('/ajustes')}>Fijar presupuesto y fecha →</button>}
         </section>
-        <p className="muted center tiny">Última revisión de precios: {ago(lastCheck)}</p>
+        <div className="quick">
+          <button onClick={() => go('/plan')}><Icon n="spark" />¿Qué compramos con lo que tenemos?</button>
+          <button onClick={() => go('/varios')}><Icon n="layers" />Añadir varios enlaces de golpe</button>
+        </div>
+
+        {deals.length > 0 && (<>
+          <div className="sec"><h3>Han bajado</h3><a href="#/lista/ofertas">Ver todo</a></div>
+          <div className="rail">{deals.map(i => <ProductCard key={i.id} it={i} sub={i.store} />)}</div>
+        </>)}
+
+        <div className="sec"><h3>Estancias</h3><a href="#/estancias">Ver todas</a></div>
+        <div className="rgrid">
+          {rooms.map(r => {
+            const ri = items.filter(i => i.room_id === r.id && i.status !== 'discarded')
+            if (!ri.length) return null
+            const s = ri.filter(i => i.status === 'bought').reduce((a, i) => a + paid(i), 0)
+            const p = pendingPlan(ri).reduce((a, i) => a + (linePrice(i) || 0), 0)
+            return (
+              <button key={r.id} className="room" onClick={() => go('/estancia/' + r.id)}>
+                <Collage items={ri} />
+                <b>{r.name}</b>
+                <small>{ri.filter(i => i.status === 'bought').length} de {ri.length} · {eur(s + p, 0)}</small>
+                <Meter value={s} max={s + p} />
+              </button>
+            )
+          })}
+        </div>
+
+        {deals.length === 0 && recent.length > 0 && (<>
+          <div className="sec"><h3>Últimos añadidos</h3></div>
+          <div className="rail">{recent.map(i => <ProductCard key={i.id} it={i} sub={i.store} />)}</div>
+        </>)}
+        <p className="muted center tiny" style={{ marginTop: 24 }}>Precios revisados {ago(lastCheck)}</p>
       </>)}
     </div>
   )

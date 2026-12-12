@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import * as db from '../db'
-import { Header, Photo, Sheet, Badge, go, Empty, back } from '../ui'
+import { Header, Photo, Sheet, go, Empty, back, Icon, ProductCard, Chips } from '../ui'
 import { eur, unitPrice, linePrice, changePct, discountPct, fmtDate, ago } from '../util'
 
 function Chart({ points }) {
@@ -16,11 +16,11 @@ function Chart({ points }) {
   return (
     <div className="chart">
       <svg viewBox={`0 0 ${W} ${H}`} preserveAspectRatio="none" role="img" aria-label="Evolución del precio">
-        <path d={d + ` L${X(x1)},${H} L${X(x0)},${H} Z`} fill="var(--accent-soft)" />
-        <path d={d} fill="none" stroke="var(--accent)" strokeWidth="2.5" vectorEffect="non-scaling-stroke" strokeLinejoin="round" />
+        <path d={d + ` L${X(x1)},${H} L${X(x0)},${H} Z`} fill="var(--lime)" opacity=".35" />
+        <path d={d} fill="none" stroke="var(--ink)" strokeWidth="2.5" vectorEffect="non-scaling-stroke" strokeLinejoin="round" />
       </svg>
       <div className="chart-l"><span>{fmtDate(xs[0])}</span><span>mín {eur(y0)} · máx {eur(y1)}</span><span>{fmtDate(x1)}</span></div>
-      <p className="tiny">Tendencia: <b className={trend < 0 ? 'down' : trend > 0 ? 'up' : ''}>{trend < 0 ? '▼ bajando' : trend > 0 ? '▲ subiendo' : '= estable'}</b> ({pts.length} revisiones)</p>
+      <p className="tiny">Tendencia: <b className={trend > 0 ? 'up' : ''}>{trend < 0 ? '▼ bajando' : trend > 0 ? '▲ subiendo' : '= estable'}</b> ({pts.length} revisiones)</p>
     </div>
   )
 }
@@ -31,67 +31,69 @@ export default function ItemDetail({ data, api, id }) {
   const [buying, setBuying] = useState(false)
   const [target, setTarget] = useState(false)
   useEffect(() => { db.history(id).then(setHist) }, [id, it?.last_checked])
-  if (!it) return <div className="page"><Header title="Mueble" onBack /><Empty icon="🤷" title="No encontrado">Puede que se haya eliminado.</Empty></div>
+  if (!it) return <div className="page"><Header title="Mueble" onBack /><Empty title="No encontrado">Puede que se haya eliminado.</Empty></div>
   const room = data.rooms.find(r => r.id === it.room_id)
   const list = data.lists.find(l => l.id === it.list_id)
   const ch = changePct(it), disc = discountPct(it)
   const alts = it.option_group ? data.items.filter(i => i.option_group === it.option_group && i.room_id === it.room_id && i.id !== it.id) : []
   return (
-    <div className="page">
-      <Header title="" onBack right={<button className="icon-btn" onClick={() => go('/editar/' + id)} aria-label="Editar">✏️</button>} />
-      <div className="detail-img"><Photo src={it.image_url} alt={it.name} size={260} icon={room?.icon} /></div>
-      <h1 className="title">{it.name}</h1>
-      <p className="muted">{room ? room.icon + ' ' + room.name : 'Sin estancia'}{list ? ' · ' + list.icon + ' ' + list.name : ''}{it.store ? ' · ' + it.store : ''}</p>
+    <div className="page" style={{ paddingBottom: 110 }}>
+      <Header onBack right={<button className="icon-btn" onClick={() => go('/editar/' + id)} aria-label="Editar"><Icon n="edit" /></button>} />
+      <div className="detail-img"><Photo src={it.image_url} alt={it.name} size={null} /></div>
+      <p className="eyebrow" style={{ marginTop: 18 }}>{[room?.name || 'Sin estancia', list?.name, it.store].filter(Boolean).join(' · ')}</p>
+      <h1 className="title" style={{ marginTop: 0 }}>{it.name}</h1>
 
       {it.status === 'bought' ? (
         <section className="card">
-          <Badge kind="ok">✓ Comprado {it.bought_at ? 'el ' + fmtDate(it.bought_at) : ''}</Badge>
+          <p className="eyebrow">Comprado {it.bought_at ? 'el ' + fmtDate(it.bought_at) : ''}</p>
           <div className="price-big">{eur(it.bought_price)}</div>
           {linePrice(it) != null && it.bought_price != null && Math.abs(linePrice(it) - it.bought_price) > 1 && (
-            <p className="tiny">Precio actual en la tienda: {eur(linePrice(it))} ({it.bought_price < linePrice(it) ? 'compraste más barato 🎉' : 'ahora está más barato'})</p>
+            <p className="tiny">Precio actual en la tienda: {eur(linePrice(it))}. {it.bought_price < linePrice(it) ? 'Lo comprasteis más barato.' : 'Ahora está más barato.'}</p>
           )}
         </section>
       ) : (
         <section className="card">
           <div className="price-row">
             <div className="price-big">{eur(unitPrice(it))}</div>
-            {disc > 1 && <Badge kind="deal">−{Math.round(disc)} % (antes {eur(it.regular_price)})</Badge>}
+            {disc > 1 && <span className="muted"><s>{eur(it.regular_price)}</s></span>}
           </div>
-          {it.quantity > 1 && <p className="tiny">× {it.quantity} uds. = <b>{eur(linePrice(it))}</b></p>}
-          {it.noted_price != null && it.current_price != null && <p className="tiny">Anotado: {eur(it.noted_price)} {ch != null && Math.abs(ch) >= .5 && <b className={ch < 0 ? 'down' : 'up'}>({ch > 0 ? '+' : ''}{ch.toFixed(1)} %)</b>}</p>}
-          {it.current_price == null && <p className="tiny muted">{it.noted_price == null ? 'Sin precio todavía' : 'Precio anotado a mano'}{it.url ? (it.last_checked ? '; no se pudo leer de la tienda' : '; se leerá de la tienda en unos minutos') : ''}.</p>}
-          <p className="tiny">
-            {it.in_stock === false && <Badge kind="warn">Agotado</Badge>}
-            {it.stock_text === 'Pocas unidades' && <Badge kind="warn">Quedan pocas unidades</Badge>}
-            {it.in_stock && it.stock_text !== 'Pocas unidades' && <Badge kind="ok">En stock</Badge>}
-            {' '}{it.url && <span className="muted">Revisado {ago(it.last_checked)}</span>}
-          </p>
-          {it.last_error && <p className="tiny warn-t">⚠️ {it.last_error}. Puedes poner el precio a mano en ✏️.</p>}
-          <button className="link" onClick={() => setTarget(true)}>🎯 {it.target_price ? `Avisarme si baja de ${eur(it.target_price)}` : 'Fijar un precio objetivo'}</button>
+          <div className="facts">
+            {disc > 1 && <span className="fact lime">−{Math.round(disc)} % de descuento</span>}
+            {it.noted_price != null && it.current_price != null && ch != null && Math.abs(ch) >= .5 && <span className={'fact ' + (ch < 0 ? 'lime' : 'ink')}>{ch < 0 ? '▼' : '▲'} {Math.abs(ch).toFixed(1)} % desde que lo guardasteis ({eur(it.noted_price)})</span>}
+            {it.quantity > 1 && <span className="fact">× {it.quantity} = {eur(linePrice(it))}</span>}
+            {it.in_stock === false && <span className="fact warn">Agotado</span>}
+            {it.stock_text === 'Pocas unidades' && <span className="fact warn">Quedan pocas unidades</span>}
+            {it.in_stock && it.stock_text !== 'Pocas unidades' && <span className="fact">En stock</span>}
+            {it.target_price && <span className="fact">Objetivo {eur(it.target_price)}</span>}
+          </div>
+          {it.current_price == null && <p className="tiny muted">{it.noted_price == null ? 'Sin precio todavía' : 'Precio anotado a mano'}{it.url ? (it.last_error ? '' : it.last_checked ? '; no se encontró en la tienda' : '; se leerá de la tienda en unos minutos') : ''}.</p>}
+          {it.last_error && <p className="tiny warn-t">{it.last_error}. Puedes poner el precio a mano con el lápiz de arriba.</p>}
           <Chart points={hist} />
+          <div className="actions">
+            <button className="btn small" onClick={() => setTarget(true)}><Icon n="target" />{it.target_price ? 'Cambiar precio objetivo' : 'Avisarme si baja de…'}</button>
+            {it.url && <button className="btn small" onClick={async () => { await api.save('items', id, { fetch_requested: true }); alert('Hecho: se revisará el precio en los próximos minutos.') }}><Icon n="refresh" />Revisar ahora</button>}
+          </div>
+          {it.url && <p className="tiny muted" style={{ margin: 0 }}>Revisado {ago(it.last_checked)}</p>}
         </section>
       )}
 
-      <div className="actions">
-        {it.url && <a className="btn" href={it.url} target="_blank" rel="noopener noreferrer">🛒 Ver en la tienda</a>}
-        {it.status === 'pending' && <button className="btn primary" onClick={() => setBuying(true)}>✓ Ya lo hemos comprado</button>}
-        {it.status === 'bought' && <button className="btn" onClick={() => setBuying(true)}>✏️ Cambiar datos de la compra</button>}
-        {it.status !== 'pending' && <button className="btn" onClick={() => api.save('items', id, { status: 'pending' })}>↩︎ Volver a pendiente</button>}
-        {it.status === 'pending' && it.url && <button className="btn" onClick={async () => { await api.save('items', id, { fetch_requested: true }); alert('Hecho: se revisará el precio en los próximos minutos.') }}>🔄 Revisar precio ahora</button>}
-        {it.status === 'pending' && <button className="btn" onClick={() => api.save('items', id, { status: 'discarded' })}>✕ Descartar</button>}
+      {alts.length > 0 && (<>
+        <div className="sec"><h3>Otras opciones</h3><span className="muted tiny">{it.option_group}</span></div>
+        <div className="rail">{alts.map(a => <ProductCard key={a.id} it={a} sub={a.store} />)}</div>
+      </>)}
+      {it.notes && <section className="card"><p className="eyebrow">Notas</p><p className="pre">{it.notes}</p></section>}
+
+      <div className="actions" style={{ marginTop: 20 }}>
+        {it.status !== 'pending' && <button className="btn small" onClick={() => api.save('items', id, { status: 'pending' })}><Icon n="undo" />Volver a pendiente</button>}
+        {it.status === 'bought' && <button className="btn small" onClick={() => setBuying(true)}><Icon n="edit" />Datos de la compra</button>}
+        {it.status === 'pending' && <button className="btn small" onClick={() => api.save('items', id, { status: 'discarded' })}><Icon n="x" />Descartar</button>}
+        <button className="btn small danger" onClick={async () => { if (confirm('¿Eliminar este mueble?')) { await api.del('items', id); back() } }}><Icon n="trash" />Eliminar</button>
       </div>
 
-      {alts.length > 0 && (
-        <section>
-          <h3 className="sec">Otras opciones de «{it.option_group}»</h3>
-          <div className="alts">{alts.map(a => (
-            <button key={a.id} className="alt" onClick={() => go('/item/' + a.id)}>
-              <Photo src={a.image_url} size={90} icon={room?.icon} /><small>{a.name}</small><b>{eur(linePrice(a))}</b>
-            </button>))}
-          </div>
-        </section>
-      )}
-      {it.notes && <section className="card"><h3>Notas</h3><p className="pre">{it.notes}</p></section>}
+      <div className="dock">
+        {it.url && <a className="btn" href={it.url} target="_blank" rel="noopener noreferrer"><Icon n="link" />Ver en tienda</a>}
+        {it.status === 'pending' && <button className="btn lime" onClick={() => setBuying(true)}><Icon n="check" />Comprado</button>}
+      </div>
 
       {buying && <BuySheet it={it} data={data} alts={alts} onClose={() => setBuying(false)} onSave={async (v, discardAlts) => {
         await api.save('items', id, { status: 'bought', ...v })
@@ -99,7 +101,6 @@ export default function ItemDetail({ data, api, id }) {
         setBuying(false)
       }} />}
       {target && <TargetSheet it={it} onClose={() => setTarget(false)} onSave={async v => { await api.save('items', id, { target_price: v }); setTarget(false) }} />}
-      <button className="link danger-t" onClick={async () => { if (confirm('¿Eliminar este mueble?')) { await api.del('items', id); back() } }}>Eliminar mueble</button>
     </div>
   )
 }
@@ -111,16 +112,13 @@ function BuySheet({ it, data, alts, onClose, onSave }) {
   const [discard, setDiscard] = useState(true)
   const pendingAlts = alts.filter(a => a.status === 'pending')
   return (
-    <Sheet open onClose={onClose} title="¡Comprado! 🎉">
+    <Sheet open onClose={onClose} title="¡Comprado!">
       <div className="form">
         <label>¿Cuánto habéis pagado en total?<input type="number" inputMode="decimal" step="0.01" value={price} onChange={e => setPrice(e.target.value)} autoFocus /></label>
         <label>Fecha<input type="date" value={date} onChange={e => setDate(e.target.value)} /></label>
-        <label>¿Dónde va?<select value={room} onChange={e => setRoom(e.target.value)}>
-          <option value="">Sin estancia</option>
-          {[...data.rooms].sort((a, b) => a.position - b.position).map(r => <option key={r.id} value={r.id}>{r.icon} {r.name}</option>)}
-        </select></label>
+        <div className="lbl">¿Dónde va?<Chips value={room} onChange={setRoom} options={[...data.rooms].sort((a, b) => a.position - b.position).map(r => [r.id, r.name])} /></div>
         {pendingAlts.length > 0 && <label className="check"><input type="checkbox" checked={discard} onChange={e => setDiscard(e.target.checked)} /> Descartar las otras {pendingAlts.length} opciones de «{it.option_group}»</label>}
-        <button className="btn primary" disabled={price === ''} onClick={() => onSave({ bought_price: Number(price), bought_at: date, room_id: room || null }, discard)}>Guardar compra</button>
+        <button className="btn primary big" disabled={price === ''} onClick={() => onSave({ bought_price: Number(price), bought_at: date, room_id: room || null }, discard)}>Guardar compra</button>
       </div>
     </Sheet>
   )
@@ -129,11 +127,11 @@ function BuySheet({ it, data, alts, onClose, onSave }) {
 function TargetSheet({ it, onClose, onSave }) {
   const [v, setV] = useState(it.target_price ?? (unitPrice(it) ? Math.round(unitPrice(it) * 0.85) : ''))
   return (
-    <Sheet open onClose={onClose} title="🎯 Precio objetivo">
+    <Sheet open onClose={onClose} title="Precio objetivo">
       <div className="form">
         <p className="muted">Te avisaremos cuando el precio (por unidad) baje de esta cantidad.</p>
         <label>Precio objetivo (€)<input type="number" inputMode="decimal" value={v} onChange={e => setV(e.target.value)} autoFocus /></label>
-        <button className="btn primary" onClick={() => onSave(v === '' ? null : Number(v))}>Guardar</button>
+        <button className="btn primary big" onClick={() => onSave(v === '' ? null : Number(v))}>Guardar</button>
         {it.target_price && <button className="btn" onClick={() => onSave(null)}>Quitar objetivo</button>}
       </div>
     </Sheet>

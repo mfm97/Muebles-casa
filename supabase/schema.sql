@@ -225,3 +225,70 @@ begin
     end loop;
   end if;
 end $$;
+
+-- Lectura inmediata de un enlace (nombre, foto, precio) al añadir un mueble
+create extension if not exists http with schema extensions;
+
+create or replace function public.parse_product_html(html text) returns jsonb
+language plpgsql immutable set search_path = public, extensions as $$
+declare
+  m text[]; j jsonb; p jsonb; o jsonb;
+  r jsonb := '{}'::jsonb;
+  v text;
+begin
+  for m in select regexp_matches(html, '<script[^>]*application/ld\+json[^>]*>(.*?)</script>', 'gis') loop
+    begin j := m[1]::jsonb; exception when others then continue; end;
+    for p in select x from jsonb_path_query(j, 'lax $.** ? (@."@type" == "Product" || @."@type" == "ProductGroup")') x loop
+      r := r || jsonb_strip_nulls(jsonb_build_object('name', p->>'name'));
+      v := coalesce(jsonb_path_query_first(p, 'lax $.image[0].url') #>> '{}', jsonb_path_query_first(p, 'lax $.image[0] ? (@.type() == "string")') #>> '{}');
+      if v is not null and not r ? 'image' then r := r || jsonb_build_object('image', v); end if;
+      o := coalesce(jsonb_path_query_first(p, 'lax $.offers[0]'), jsonb_path_query_first(p, 'lax $.hasVariant[0].offers[0]'));
+      if o is not null and not r ? 'price' then
+        v := coalesce(o->>'price', o->>'lowPrice', jsonb_path_query_first(o, 'lax $.priceSpecification.price') #>> '{}');
+        if v is not null then r := r || jsonb_build_object('price', v); end if;
+        v := lower(regexp_replace(coalesce(o->>'availability', ''), '^.*/', ''));
+        if v <> '' then r := r || jsonb_build_object('availability', v); end if;
+      end if;
+    end loop;
+  end loop;
+  if not r ? 'image' then
+    v := substring(html from '<meta[^>]+property=["'']og:image["''][^>]+content=["'']([^"'']+)');
+    v := coalesce(v, substring(html from '<meta[^>]+content=["'']([^"'']+)["''][^>]+property=["'']og:image["'']'));
+    if v is not null then r := r || jsonb_build_object('image', v); end if;
+  end if;
+  if not r ? 'name' then
+    v := coalesce(substring(html from '<meta[^>]+property=["'']og:title["''][^>]+content=["'']([^"'']+)'), substring(html from '<title[^>]*>([^<]+)</title>'));
+    if v is not null then r := r || jsonb_build_object('name', trim(v)); end if;
+  end if;
+  if not r ? 'price' then
+    v := coalesce(substring(html from '<meta[^>]+property=["''](?:product|og):price:amount["''][^>]+content=["'']([^"'']+)'),
+                  substring(html from '<meta[^>]+itemprop=["'']price["''][^>]+content=["'']([^"'']+)'),
+                  substring(html from 'itemprop=["'']price["''][^>]*content=["'']([^"'']+)'));
+    if v is not null then r := r || jsonb_build_object('price', v); end if;
+  end if;
+  return r;
+end $$;
+
+create or replace function public.preview_url(p_url text) returns jsonb
+language plpgsql security definer set search_path = public, extensions as $$
+declare res extensions.http_response;
+begin
+  if auth.uid() is null then raise exception 'No autorizado'; end if;
+  if p_url !~* '^https?://[a-z0-9.-]+\.[a-z]{2,}(/|$)' or p_url ~* '^https?://(localhost|127\.|10\.|192\.168\.|169\.254\.|\[)' then
+    raise exception 'Enlace no válido';
+  end if;
+  perform extensions.http_set_curlopt('CURLOPT_TIMEOUT', '7');
+  select * into res from extensions.http((
+    'GET', p_url,
+    array[extensions.http_header('User-Agent', 'Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Mobile Safari/537.36'),
+          extensions.http_header('Accept-Language', 'es-ES,es;q=0.9')],
+    null, null)::extensions.http_request);
+  if res.status >= 400 then
+    return jsonb_build_object('error', 'La tienda no deja leerlo (' || res.status || ')', 'status', res.status);
+  end if;
+  return public.parse_product_html(res.content) || jsonb_build_object('status', res.status);
+exception when others then
+  return jsonb_build_object('error', 'No se pudo abrir el enlace');
+end $$;
+revoke execute on function public.preview_url(text) from public, anon;
+grant execute on function public.preview_url(text) to authenticated;

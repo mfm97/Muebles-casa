@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import * as db from './db'
-import { go } from './ui'
+import { go, Icon } from './ui'
+import BulkAdd from './screens/BulkAdd'
 import Login, { Onboarding } from './screens/Login'
 import Home from './screens/Home'
 import { Rooms, RoomDetail } from './screens/Rooms'
@@ -66,10 +67,10 @@ export default function App() {
     }
   }, [user, household, data, reload])
 
-  if (user === undefined) return <div className="splash">🛋️</div>
+  if (user === undefined) return <div className="splash">Muebles</div>
   if (!user) return <Login onDone={setUser} />
   if (err && !data) return <div className="page"><p className="error">No se pudieron cargar los datos: {err}</p><button className="btn" onClick={reload}>Reintentar</button></div>
-  if (!data) return <div className="splash">🛋️</div>
+  if (!data) return <div className="splash">Muebles</div>
   if (!household) return <Onboarding user={user} onDone={reload} />
 
   const [, route, id] = hash.split('?')[0].split('/')
@@ -82,7 +83,8 @@ export default function App() {
     case 'listas': screen = <Lists {...props} />; break
     case 'lista': screen = <ListDetail {...props} id={id} />; tab = 'listas'; break
     case 'item': screen = <ItemDetail key={id} {...props} id={id} />; tab = ''; break
-    case 'nuevo': screen = <ItemForm {...props} />; break
+    case 'nuevo': screen = <ItemForm key={hash} {...props} />; break
+    case 'varios': screen = <BulkAdd {...props} />; tab = ''; break
     case 'editar': screen = <ItemForm key={id} {...props} id={id} />; break
     case 'gastos': screen = <Spending {...props} />; break
     case 'plan': screen = <Planner {...props} />; tab = ''; break
@@ -91,19 +93,21 @@ export default function App() {
     default: screen = <Home {...props} />
   }
   const unread = data.notifications.filter(n => !n.read).length
-  const tabs = [['', '🏠', 'Inicio'], ['estancias', '🚪', 'Estancias'], ['listas', '📋', 'Listas'], ['gastos', '💶', 'Gastos'], ['ajustes', '⚙️', 'Ajustes']]
+  const tabs = [['', 'home', 'Inicio'], ['estancias', 'rooms', 'Estancias'], null, ['listas', 'list', 'Listas'], ['gastos', 'euro', 'Gastos']]
+  const hideNav = ['nuevo', 'editar', 'item', 'varios'].includes(route)
   return (
     <>
       {db.DEMO && <div className="demo">Modo prueba: los datos se guardan solo en este móvil</div>}
       <main>{screen}</main>
-      {route !== 'nuevo' && route !== 'editar' && (
-        <button className="fab" onClick={() => go('/nuevo' + (route === 'estancia' ? '?room=' + id : route === 'lista' ? '?list=' + id : ''))} aria-label="Añadir mueble">＋</button>
+      {!hideNav && (
+        <nav className="tabs">
+          {tabs.map(t => t ? (
+            <a key={t[0]} href={'#/' + t[0]} className={tab === t[0] ? 'on' : ''}><Icon n={t[1]} />{t[2]}{t[0] === '' && unread > 0 && <em />}</a>
+          ) : (
+            <button key="add" className="add" aria-label="Añadir mueble" onClick={() => go('/nuevo' + (route === 'estancia' ? '?room=' + id : route === 'lista' ? '?list=' + id : ''))}><Icon n="plus" /></button>
+          ))}
+        </nav>
       )}
-      <nav className="tabs">
-        {tabs.map(([r, i, l]) => (
-          <a key={r} href={'#/' + r} className={tab === r ? 'on' : ''}><span>{i}{r === '' && unread > 0 && <em>{unread}</em>}</span>{l}</a>
-        ))}
-      </nav>
     </>
   )
 }

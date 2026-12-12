@@ -1,34 +1,67 @@
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import * as db from '../db'
-import { Header, Photo, back, go } from '../ui'
-import { storeFromUrl, nameFromUrl } from '../util'
+import { Header, Photo, back, go, Icon, Chips } from '../ui'
+import { storeFromUrl, nameFromUrl, eur } from '../util'
+
+const firstUrl = v => (v || '').match(/https?:\/\/[^\s"'<>]+/)?.[0] || null
 
 export default function ItemForm({ data, api, household, id, params }) {
   const it = id ? data.items.find(i => i.id === id) : null
-  const [f, setF] = useState(() => it ? { ...it } : {
-    name: '', url: '', room_id: params.get('room') || '', list_id: params.get('list') || '', noted_price: '', quantity: 1,
-    priority: 2, option_group: '', target_price: '', notes: '', image_url: '',
+  const blank = () => ({
+    name: '', url: '', room_id: params.get('room') || sessionStorage.getItem('ultimaEstancia') || '', list_id: params.get('list') || '',
+    noted_price: '', quantity: 1, priority: 2, option_group: '', target_price: '', notes: '', image_url: '', store: null,
   })
+  const [f, setF] = useState(() => it ? { ...it, noted_price: it.noted_price ?? it.current_price ?? '' } : blank())
   const [busy, setBusy] = useState(false)
+  const [reading, setReading] = useState(false)
+  const [readMsg, setReadMsg] = useState(null)
+  const [more, setMore] = useState(!!it)
   const [err, setErr] = useState(null)
+  const [saved, setSaved] = useState(0)
+  const nameTouched = useRef(!!it)
+  const lastRead = useRef(it?.url || null)
   const set = (k, v) => setF(p => ({ ...p, [k]: v }))
+  const rooms = [...data.rooms].sort((a, b) => a.position - b.position)
   const groups = [...new Set(data.items.filter(i => i.option_group && (!f.room_id || i.room_id === f.room_id)).map(i => i.option_group))]
 
+  async function read(url) {
+    if (!url || url === lastRead.current) return
+    lastRead.current = url
+    setReading(true); setReadMsg(null)
+    const r = await db.previewUrl(url)
+    setReading(false)
+    if (lastRead.current !== url) return
+    setF(p => ({
+      ...p,
+      name: !nameTouched.current && r.name ? r.name : p.name,
+      image_url: r.image || p.image_url,
+      noted_price: r.price != null ? r.price : p.noted_price,
+      current_price_preview: r.price,
+    }))
+    if (r.error) setReadMsg(r.error + '. Pon el precio a mano; lo seguiremos intentando cada día.')
+    else if (r.price == null && !r.image) setReadMsg('No hemos encontrado los datos en esa página. Complétalos a mano.')
+    else if (r.price == null) setReadMsg('Foto y nombre listos; el precio no aparece en la página.')
+  }
+
   function onUrl(v) {
-    const m = v.match(/https?:\/\/\S+/)
-    const url = m ? m[0] : v
-    setF(p => {
-      const auto = !p.name || p.name === nameFromUrl(p.url || '')
-      return { ...p, url, name: auto && m ? nameFromUrl(url) : p.name, store: m ? storeFromUrl(url) : p.store }
-    })
+    const url = firstUrl(v) || v
+    setF(p => ({ ...p, url, store: firstUrl(v) ? storeFromUrl(url) : p.store, name: !nameTouched.current && firstUrl(v) ? (p.name || nameFromUrl(url)) : p.name }))
+    if (firstUrl(v)) read(url)
+  }
+  useEffect(() => { const u = params.get('url'); if (u && !it) onUrl(u) }, []) // eslint-disable-line react-hooks/exhaustive-deps
+
+  async function pasteClipboard() {
+    try { const t = await navigator.clipboard.readText(); if (firstUrl(t)) onUrl(t); else setReadMsg('No hay ningún enlace copiado.') }
+    catch { setReadMsg('Mantén pulsado el campo y elige "Pegar".') }
   }
   async function photo(e) {
     const file = e.target.files?.[0]; if (!file) return
     setBusy(true); setErr(null)
     try { set('image_url', await db.uploadPhoto(file, household.id)) } catch (er) { setErr('No se pudo subir la foto: ' + er.message) } finally { setBusy(false) }
   }
-  async function save(e) {
-    e.preventDefault(); setBusy(true); setErr(null)
+
+  async function save(another) {
+    setBusy(true); setErr(null)
     const num = v => v === '' || v == null ? null : Number(v)
     const url = f.url?.trim() || null
     const row = {
@@ -37,50 +70,72 @@ export default function ItemForm({ data, api, household, id, params }) {
       priority: Number(f.priority), option_group: f.option_group?.trim() || null, target_price: num(f.target_price),
       notes: f.notes?.trim() || null, image_url: f.image_url || null,
     }
-    if (url && (!it || it.url !== url)) Object.assign(row, { fetch_requested: true, current_price: null, regular_price: null, last_error: null, ...(it && it.url && it.image_url === f.image_url ? { image_url: null } : {}) })
+    if (url && (!it || it.url !== url)) Object.assign(row, { fetch_requested: true, last_error: null, current_price: f.current_price_preview ?? null, regular_price: null })
     if (!url) Object.assign(row, { current_price: null, regular_price: null, fetch_requested: false })
+    if (f.room_id) sessionStorage.setItem('ultimaEstancia', f.room_id)
     try {
-      if (it) { await api.save('items', id, row); back() }
-      else { const r = await api.add('items', { ...row, created_by: db.DEMO ? undefined : api.user.id }); go('/item/' + r.id) }
+      if (it) { await api.save('items', id, row); back(); return }
+      const r = await api.add('items', { ...row, created_by: db.DEMO ? undefined : api.user.id })
+      if (another) {
+        setSaved(n => n + 1); nameTouched.current = false; lastRead.current = null
+        setF(p => ({ ...blank(), room_id: p.room_id, list_id: p.list_id, option_group: p.option_group })); setReadMsg(null); setBusy(false)
+        window.scrollTo(0, 0)
+      } else go('/item/' + r.id)
     } catch (er) { setErr(er.message); setBusy(false) }
   }
+
   return (
     <div className="page">
-      <Header title={it ? 'Editar mueble' : 'Añadir mueble'} onBack />
-      <form className="form" onSubmit={save}>
-        <label>Enlace de la tienda <small className="muted">(pégalo y leemos el precio y la foto solos)</small>
-          <input type="url" inputMode="url" value={f.url || ''} onChange={e => onUrl(e.target.value)} placeholder="https://www.sklum.com/…" /></label>
-        <label>Nombre para identificarlo<input value={f.name} onChange={e => set('name', e.target.value)} placeholder="Ej. Sofá gris del salón" required={!f.url} /></label>
-        <div className="two">
-          <label>Estancia<select value={f.room_id || ''} onChange={e => set('room_id', e.target.value)}>
-            <option value="">—</option>
-            {[...data.rooms].sort((a, b) => a.position - b.position).map(r => <option key={r.id} value={r.id}>{r.icon} {r.name}</option>)}
-          </select></label>
-          <label>Lista<select value={f.list_id || ''} onChange={e => set('list_id', e.target.value)}>
-            <option value="">—</option>
-            {data.lists.map(l => <option key={l.id} value={l.id}>{l.icon} {l.name}</option>)}
-          </select></label>
+      <Header title={it ? 'Editar' : 'Nuevo mueble'} onBack sub={saved ? `${saved} guardado${saved > 1 ? 's' : ''} ✓` : null}
+        right={!it && <button className="icon-btn" onClick={() => go('/varios')} aria-label="Añadir varios"><Icon n="layers" /></button>} />
+      <form className="form" onSubmit={e => { e.preventDefault(); save(false) }}>
+        <div className="lbl">Enlace de la tienda
+          <div className="paste">
+            <input type="url" inputMode="url" value={f.url || ''} onChange={e => onUrl(e.target.value)} onPaste={e => { const t = e.clipboardData.getData('text'); if (firstUrl(t)) { e.preventDefault(); onUrl(t) } }} placeholder="Pega aquí el enlace" />
+            {!f.url && <button type="button" className="btn" onClick={pasteClipboard}><Icon n="clip" />Pegar</button>}
+          </div>
         </div>
+
+        {(f.url || f.name || f.image_url) && (
+          <div className="preview">
+            <Photo src={f.image_url} size={84} />
+            <div className="preview-m">
+              <b>{f.name || 'Sin nombre'}</b>
+              {reading ? <small className="muted"><span className="loading" /> Leyendo la tienda…</small>
+                : <span>{f.noted_price !== '' && f.noted_price != null ? eur(Number(f.noted_price)) : '—'}</span>}
+              {f.store && <small className="muted">{f.store}</small>}
+            </div>
+          </div>
+        )}
+        {readMsg && <p className="tiny muted" style={{ margin: 0 }}>{readMsg}</p>}
+
+        <label>Nombre para identificarlo<input value={f.name} onChange={e => { nameTouched.current = true; set('name', e.target.value) }} placeholder="Ej. Sofá gris del salón" required={!f.url} /></label>
+        <div className="lbl">Estancia<Chips value={f.room_id || ''} onChange={v => set('room_id', v)} options={[['', 'Sin estancia'], ...rooms.map(r => [r.id, r.name])]} /></div>
         <div className="two">
-          <label>Precio (€) <small className="muted">{f.url ? 'si no se lee solo' : ''}</small><input type="number" inputMode="decimal" step="0.01" value={f.noted_price ?? ''} onChange={e => set('noted_price', e.target.value)} /></label>
+          <label>Precio (€)<input type="number" inputMode="decimal" step="0.01" value={f.noted_price ?? ''} onChange={e => set('noted_price', e.target.value)} /></label>
           <label>Cantidad<input type="number" inputMode="numeric" min="1" value={f.quantity} onChange={e => set('quantity', e.target.value)} /></label>
         </div>
-        <label>Prioridad<div className="seg">
-          {[[1, '🔴 Alta'], [2, '🟡 Media'], [3, '⚪ Baja']].map(([v, l]) => <button type="button" key={v} className={Number(f.priority) === v ? 'on' : ''} onClick={() => set('priority', v)}>{l}</button>)}
-        </div></label>
-        <label>¿Es una opción entre varias? <small className="muted">Ponle el mismo nombre de grupo (ej. "Sofá") a las alternativas</small>
-          <input list="groups" value={f.option_group || ''} onChange={e => set('option_group', e.target.value)} placeholder="Ej. Sofá" />
-          <datalist id="groups">{groups.map(g => <option key={g} value={g} />)}</datalist></label>
-        <label>Avisarme si baja de (€)<input type="number" inputMode="decimal" value={f.target_price ?? ''} onChange={e => set('target_price', e.target.value)} placeholder="Opcional" /></label>
-        <label>Foto <small className="muted">{f.url ? '(se coge la de la web; o haz una tú)' : ''}</small></label>
-        <div className="photo-pick">
-          <Photo src={f.image_url} size={72} />
-          <label className="btn small">📷 Hacer / elegir foto<input type="file" accept="image/*" hidden onChange={photo} /></label>
-          {f.image_url && <button type="button" className="link" onClick={() => set('image_url', '')}>Quitar</button>}
-        </div>
-        <label>Notas<textarea rows={3} value={f.notes || ''} onChange={e => set('notes', e.target.value)} placeholder="Medidas, color, código de descuento…" /></label>
+
+        {!more ? <button type="button" className="link" onClick={() => setMore(true)}>Más opciones: lista, alternativas, prioridad, foto, notas</button> : (<>
+          {data.lists.length > 0 && <div className="lbl">Lista<Chips value={f.list_id || ''} onChange={v => set('list_id', v)} options={[['', 'Ninguna'], ...data.lists.map(l => [l.id, l.name])]} /></div>}
+          <label>¿Es una opción entre varias? Mismo nombre de grupo para las alternativas
+            <input list="groups" value={f.option_group || ''} onChange={e => set('option_group', e.target.value)} placeholder="Ej. Sofá" />
+            <datalist id="groups">{groups.map(g => <option key={g} value={g} />)}</datalist></label>
+          <div className="lbl">Prioridad<div className="seg" style={{ margin: 0 }}>
+            {[[1, 'Alta'], [2, 'Media'], [3, 'Baja']].map(([v, l]) => <button type="button" key={v} className={Number(f.priority) === v ? 'on' : ''} onClick={() => set('priority', v)}>{l}</button>)}
+          </div></div>
+          <label>Avisarme si baja de (€)<input type="number" inputMode="decimal" value={f.target_price ?? ''} onChange={e => set('target_price', e.target.value)} placeholder="Opcional" /></label>
+          <div className="lbl">Foto
+            <div className="photo-pick">
+              <label className="btn small" style={{ color: 'var(--ink)' }}><Icon n="camera" />Hacer o elegir foto<input type="file" accept="image/*" hidden onChange={photo} /></label>
+              {f.image_url && <button type="button" className="link" onClick={() => set('image_url', '')}>Quitar foto</button>}
+            </div>
+          </div>
+          <label>Notas<textarea rows={3} value={f.notes || ''} onChange={e => set('notes', e.target.value)} placeholder="Medidas, color, código de descuento…" /></label>
+        </>)}
         {err && <p className="error">{err}</p>}
-        <button className="btn primary big" disabled={busy}>{busy ? '…' : 'Guardar'}</button>
+        <button className="btn primary big" disabled={busy}>{busy ? 'Guardando…' : 'Guardar'}</button>
+        {!it && <button type="button" className="btn big" disabled={busy} onClick={() => save(true)}>Guardar y añadir otro</button>}
       </form>
     </div>
   )

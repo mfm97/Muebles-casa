@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import * as db from '../db'
+import { Icon } from '../ui'
 
 export default function Login({ onDone }) {
   const [mode, setMode] = useState('in')
@@ -14,13 +15,13 @@ export default function Login({ onDone }) {
   }
   return (
     <div className="login">
-      <div className="login-hero">🛋️</div>
-      <h1>Nuestra casa</h1>
-      <p className="muted">Muebles, precios y gastos de la casa, en un solo sitio.</p>
+      <div className="login-art"><Icon n="sofa" /></div>
+      <h1 className="display">Amueblar <em>sin pasarse</em></h1>
+      <p>Vuestros muebles, sus precios al día y lo que lleváis gastado, en un solo sitio.</p>
       {db.DEMO ? (
         <button className="btn primary big" onClick={() => db.auth.signIn().then(onDone)}>Probar la app</button>
       ) : (
-        <form onSubmit={submit} className="card form">
+        <form onSubmit={submit} className="form">
           <div className="seg">
             <button type="button" className={mode === 'in' ? 'on' : ''} onClick={() => setMode('in')}>Entrar</button>
             <button type="button" className={mode === 'up' ? 'on' : ''} onClick={() => setMode('up')}>Crear cuenta</button>
@@ -47,19 +48,19 @@ export function Onboarding({ user, onDone }) {
   }
   return (
     <div className="page">
-      <h1 className="title">¡Bienvenidos! 👋</h1>
+      <h1 className="display" style={{ marginTop: 40 }}>Bienvenidos</h1>
       <label className="card form">¿Cómo te llamas?<input value={name} onChange={e => setName(e.target.value)} placeholder="Tu nombre" /></label>
       <form className="card form" onSubmit={run(() => db.createHousehold(house, name, user))}>
         <h2>Empezar una casa nueva</h2>
         <label>Nombre<input value={house} onChange={e => setHouse(e.target.value)} /></label>
-        <button className="btn primary" disabled={busy}>Crear casa</button>
+        <button className="btn primary big" disabled={busy}>Crear casa</button>
         <small className="muted">Se crean las estancias típicas; luego puedes cambiarlas.</small>
       </form>
       {!db.DEMO && (
         <form className="card form" onSubmit={run(() => db.joinHousehold(code, name))}>
           <h2>Unirme a la casa de mi pareja</h2>
           <label>Código de invitación<input value={code} onChange={e => setCode(e.target.value.toUpperCase())} placeholder="Ej. 7F3A9C" /></label>
-          <button className="btn" disabled={busy || code.length < 4}>Unirme</button>
+          <button className="btn lime big" disabled={busy || code.length < 4}>Unirme</button>
           <small className="muted">El código está en Ajustes → Casa, en el móvil de quien creó la casa.</small>
         </form>
       )}
