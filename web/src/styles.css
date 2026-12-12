@@ -11,7 +11,7 @@ button,input,select,textarea{font:inherit;color:inherit}
 button{cursor:pointer}
 main{max-width:640px;margin:0 auto;padding-bottom:calc(120px + var(--safe-b))}
 .page{padding:6px 18px 24px}
-.splash{display:grid;place-items:center;height:100vh;font:italic 44px var(--serif)}
+.splash{display:grid;place-items:center;height:100vh;font:italic 44px var(--serif);letter-spacing:.02em}
 .demo{background:var(--lime);color:var(--lime-ink);text-align:center;font-size:12px;padding:5px;font-weight:600}
 
 /* Cabecera */

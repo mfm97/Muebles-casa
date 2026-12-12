@@ -1,6 +1,6 @@
 {
-  "name": "Muebles · Nuestra casa",
-  "short_name": "Muebles",
+  "name": "MUEBLEAPP",
+  "short_name": "MUEBLEAPP",
   "description": "Muebles, precios y gastos de la casa",
   "start_url": "./",
   "scope": "./",

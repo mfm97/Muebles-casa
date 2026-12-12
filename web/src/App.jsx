@@ -113,10 +113,10 @@ export default function App() {
     }
   }, [user, household, data, reload])
 
-  if (user === undefined) return <div className="splash">Muebles</div>
+  if (user === undefined) return <div className="splash">MUEBLEAPP</div>
   if (!user) return <Login onDone={setUser} />
   if (err && !data) return <div className="page"><p className="error">No se pudieron cargar los datos: {err}</p><button className="btn" onClick={reload}>Reintentar</button></div>
-  if (!data) return <div className="splash">Muebles</div>
+  if (!data) return <div className="splash">MUEBLEAPP</div>
   if (!household) return <Onboarding user={user} onDone={reload} />
 
   const [, route, id] = hash.split('?')[0].split('/')
