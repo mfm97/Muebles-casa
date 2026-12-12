@@ -359,6 +359,10 @@ drop policy if exists act_sel on public.activity;
 create policy act_sel on public.activity for select using (public.is_member(household_id));
 alter table public.notification_prefs add column if not exists partner_activity boolean not null default true;
 
+-- Durante una vuelta atrás no se apuntan novedades fila a fila (se apunta una sola)
+create or replace function public.skip_activity_when_rewinding() returns boolean language sql stable as
+$$ select coalesce(current_setting('app.rewinding', true), '') = 'on' $$;
+
 create or replace function public.log_activity() returns trigger
 language plpgsql security definer set search_path = public as $$
 declare
@@ -463,9 +467,6 @@ end $$;
 drop trigger if exists households_changes on public.households;
 create trigger households_changes after update on public.households for each row execute function public.track_change();
 
--- Durante una vuelta atrás no se apuntan novedades fila a fila (se apunta una sola)
-create or replace function public.skip_activity_when_rewinding() returns boolean language sql stable as
-$$ select coalesce(current_setting('app.rewinding', true), '') = 'on' $$;
 
 -- Qué se desharía si volvemos a p_at (para enseñarlo antes de confirmar)
 create or replace function public.rewind_preview(p_household uuid, p_at timestamptz) returns jsonb
@@ -493,7 +494,11 @@ begin
     'revert', count(*) filter (where what = 'revert'),
     'examples', coalesce((select jsonb_agg(x) from (select jsonb_build_object('what', what, 'tbl', tbl, 'title', title) x
                  from eff where what is not null order by (tbl = 'items') desc limit 8) s), '[]'::jsonb),
-    'oldest', (select min(at) from changes where household_id = p_household))
+    'oldest', (select min(at) from changes where household_id = p_household),
+    -- "Deshacer el último cambio": justo antes de la última tanda de cambios de una persona (cambios separados por menos de 3 s cuentan como uno)
+    'before_last', (select (max(at) - interval '1 microsecond')::text from (
+       select at, lag(at) over (order by at, id) prev from changes where household_id = p_household and actor is not null) x
+       where prev is null or at - prev > interval '3 seconds'))
   into res from eff;
   return res;
 end $$;

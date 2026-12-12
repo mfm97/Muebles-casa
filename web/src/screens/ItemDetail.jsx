@@ -42,7 +42,7 @@ export default function ItemDetail({ data, api, id }) {
   return (
     <div className="page" style={{ paddingBottom: 110 }}>
       <Header onBack right={<button className="icon-btn" onClick={() => go('/editar/' + id)} aria-label="Editar"><Icon n="edit" /></button>} />
-      <div className="detail-img"><Photo src={it.image_url} alt={it.name} size={null} /></div>
+      <div className="detail-img"><Photo src={it.image_url} alt={it.name} size={null} w={1000} /></div>
       <p className="eyebrow" style={{ marginTop: 18 }}>{[room?.name || 'Sin estancia', list?.name, it.store].filter(Boolean).join(' · ')}</p>
       <h1 className="title" style={{ marginTop: 0 }}>{it.name}</h1>
       {it.variant && <p className="muted" style={{ margin: '0 0 4px' }}>Opción: {it.variant}</p>}

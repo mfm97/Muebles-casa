@@ -209,3 +209,9 @@ input:focus,select:focus,textarea:focus{border-color:var(--ink)}
 .rw-nums b{font-family:'Instrument Serif',serif;font-size:32px;font-weight:400;line-height:1}
 .rw-nums span{font-size:12px;color:var(--muted,#777)}
 .rw-list{margin:0;padding-left:18px;display:flex;flex-direction:column;gap:4px;font-size:14px}
+.update-bar{position:fixed;left:12px;right:12px;top:calc(env(safe-area-inset-top) + 10px);z-index:60;background:var(--ink,#121212);color:#fff;border:0;border-radius:14px;padding:12px 14px;font:inherit;font-size:14px;box-shadow:0 8px 24px rgba(0,0,0,.18)}
+.update-bar b{color:var(--lime,#d4f36b)}
+button,a,label,input,select,textarea{touch-action:manipulation}
+:where(button,a){transition:transform .12s ease,opacity .12s ease}
+:where(.btn,.pcard,.room,.quick>*,.chips button,.seg button,.tabs a,.icon-btn,.add,.avatar):active:not(:disabled){transform:scale(.96)}
+:where(.row,.newsbar,a.card,button.card):active:not(:disabled){opacity:.6}

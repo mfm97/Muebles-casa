@@ -18,7 +18,17 @@ import Alerts from './screens/Alerts'
 function useHash() {
   const [h, setH] = useState(location.hash.slice(1) || '/')
   useEffect(() => {
-    const f = () => { setH(location.hash.slice(1) || '/'); window.scrollTo(0, 0) }
+    // Al volver atrás se recupera el punto de la lista donde estabas; al entrar en algo nuevo, arriba del todo
+    const pos = {}, stack = [location.hash]
+    const f = e => {
+      const from = new URL(e.oldURL).hash, to = location.hash
+      pos[from] = window.scrollY
+      const back = stack.length > 1 && stack[stack.length - 2] === to
+      if (back) stack.pop(); else stack.push(to)
+      setH(to.slice(1) || '/')
+      const y = back ? pos[to] || 0 : 0
+      requestAnimationFrame(() => requestAnimationFrame(() => window.scrollTo(0, y)))
+    }
     addEventListener('hashchange', f); return () => removeEventListener('hashchange', f)
   }, [])
   return h
@@ -39,17 +49,49 @@ export default function App() {
     if (!user) return
     try { setData(await db.loadAll(user)); setErr(null) } catch (e) { setErr(e.message) }
   }, [user])
-  useEffect(() => { setData(null); reload() }, [reload])
-  // Tiempo real: si la otra persona cambia algo, se recarga al momento
+  // Arranque al instante: se enseña lo último que se vio y se actualiza por detrás
+  const cacheKey = user && !db.DEMO ? 'cache:' + user.id : null
+  useEffect(() => {
+    let cached = null
+    try { cached = cacheKey && JSON.parse(localStorage.getItem(cacheKey)) } catch { /* sin copia */ }
+    setData(cached); reload()
+  }, [reload, cacheKey])
+  useEffect(() => {
+    if (!cacheKey || !data) return
+    const t = setTimeout(() => { try { localStorage.setItem(cacheKey, JSON.stringify(data)) } catch { /* lleno */ } }, 800)
+    return () => clearTimeout(t)
+  }, [data, cacheKey])
+  // Tiempo real: lo que cambia la otra persona se aplica al momento, fila a fila
   useEffect(() => {
     if (db.DEMO || !user) return
     let t
+    const later = () => { clearTimeout(t); t = setTimeout(reload, 400) }
     const ch = db.supabase.channel('casa')
-    for (const table of ['items', 'rooms', 'lists', 'households', 'members', 'notifications', 'spaces', 'coupons', 'activity'])
-      ch.on('postgres_changes', { event: '*', schema: 'public', table }, () => { clearTimeout(t); t = setTimeout(reload, 400) })
+    for (const table of ['items', 'rooms', 'lists', 'notifications', 'spaces', 'coupons', 'activity'])
+      ch.on('postgres_changes', { event: '*', schema: 'public', table }, p => setData(d => {
+        if (!d || !d[table]) return d
+        let rows = d[table]
+        if (p.eventType === 'DELETE') rows = rows.filter(x => x.id !== p.old?.id)
+        else if (p.new?.id != null) rows = rows.some(x => x.id === p.new.id) ? rows.map(x => x.id === p.new.id ? { ...x, ...p.new } : x) : [p.new, ...rows]
+        if (table === 'activity') rows = [...rows].sort((a, b) => b.updated_at.localeCompare(a.updated_at))
+        return { ...d, [table]: rows }
+      }))
+    for (const table of ['households', 'members']) ch.on('postgres_changes', { event: '*', schema: 'public', table }, later)
     ch.subscribe()
     return () => { clearTimeout(t); db.supabase.removeChannel(ch) }
   }, [user, reload])
+  // ¿Hay versión nueva publicada?
+  const [newVersion, setNewVersion] = useState(false)
+  useEffect(() => {
+    const check = () => fetch('./', { cache: 'no-store' }).then(r => r.text()).then(html => {
+      const mine = document.querySelector('script[type=module][src*="assets/index-"]')?.getAttribute('src')
+      const latest = html.match(/src="([^"]*assets\/index-[^"]+\.js)"/)?.[1]
+      if (mine && latest && mine !== latest) setNewVersion(true)
+    }).catch(() => {})
+    check()
+    const f = () => document.visibilityState === 'visible' && check()
+    document.addEventListener('visibilitychange', f); return () => document.removeEventListener('visibilitychange', f)
+  }, [])
   useEffect(() => {
     const f = () => document.visibilityState === 'visible' && reload()
     document.addEventListener('visibilitychange', f); return () => document.removeEventListener('visibilitychange', f)
@@ -104,6 +146,7 @@ export default function App() {
   return (
     <>
       {db.DEMO && <div className="demo">Modo prueba: los datos se guardan solo en este móvil</div>}
+      {newVersion && <button className="update-bar" onClick={() => location.reload()}>Hay una versión nueva de la app · <b>Actualizar</b></button>}
       <main>{screen}</main>
       {!hideNav && (
         <nav className="tabs">

@@ -2,32 +2,38 @@ import { useEffect, useState } from 'react'
 import * as db from '../db'
 import { Header, Chips, Icon } from '../ui'
 
-const OPTS = [['1', 'Hace 1 h'], ['6', '6 h'], ['10', '10 h'], ['24', '24 h'], ['48', '2 días'], ['168', '1 semana'], ['otra', 'Otra hora']]
+const OPTS = [['ultimo', 'Último cambio'], ['1', 'Hace 1 h'], ['8', '8 h'], ['24', '24 h']]
 const WHAT = { remove: 'Se quita', recover: 'Se recupera', revert: 'Se deshacen cambios en' }
 const TBL = { items: '', rooms: 'estancia ', spaces: 'hueco ', coupons: 'código ', lists: 'lista ', households: '' }
 const fmt = d => new Date(d).toLocaleString('es-ES', { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })
-const localInput = d => { const x = new Date(d); x.setMinutes(x.getMinutes() - x.getTimezoneOffset()); return x.toISOString().slice(0, 16) }
 const UNDO = 'ultimaVueltaAtras'
 
 export default function Rewind({ household, api }) {
-  const [opt, setOpt] = useState('1')
-  const [custom, setCustom] = useState(() => localInput(Date.now() - 3600e3))
+  const [opt, setOpt] = useState('ultimo')
+  const [at, setAt] = useState(null)
   const [prev, setPrev] = useState(null)
   const [err, setErr] = useState(null)
   const [busy, setBusy] = useState(false)
   const [undo, setUndo] = useState(() => { try { return JSON.parse(localStorage.getItem(UNDO)) } catch { return null } })
-  const at = opt === 'otra' ? new Date(custom).toISOString() : new Date(Date.now() - Number(opt) * 3600e3).toISOString()
-
+  async function load(o) {
+    let t
+    if (o !== 'ultimo') t = new Date(Date.now() - Number(o) * 3600e3).toISOString()
+    else {
+      t = (await db.rewindPreview(household.id, new Date().toISOString())).before_last
+      if (!t) return { at: null, p: { remove: 0, recover: 0, revert: 0, examples: [] } }
+    }
+    return { at: t, p: await db.rewindPreview(household.id, t) }
+  }
   useEffect(() => {
     let live = true
     setPrev(null); setErr(null)
-    db.rewindPreview(household.id, at).then(p => live && setPrev(p)).catch(e => live && setErr(e.message))
+    load(opt).then(r => { if (live) { setAt(r.at); setPrev(r.p) } }).catch(e => live && setErr(e.message))
     return () => { live = false }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [opt, custom, household.id])
+  }, [opt, household.id])
 
   const total = prev ? prev.remove + prev.recover + prev.revert : 0
-  const tooOld = prev?.oldest && at < prev.oldest
+  const tooOld = opt !== 'ultimo' && prev?.oldest && at < prev.oldest
 
   async function go(target, label) {
     if (!confirm(`¿Volver a como estaba la casa ${label}? Cambia para los dos. Si te equivocas, podrás deshacerlo.`)) return
@@ -37,7 +43,7 @@ export default function Rewind({ household, api }) {
       const u = { at: r.undo_at, label: fmt(Date.now()) }
       localStorage.setItem(UNDO, JSON.stringify(u)); setUndo(u)
       await api.reload()
-      setPrev(await db.rewindPreview(household.id, at))
+      const r2 = await load(opt); setAt(r2.at); setPrev(r2.p)
       alert('Hecho. La casa está como estaba ' + label + '.')
     } catch (e) { alert('No se pudo: ' + e.message) } finally { setBusy(false) }
   }
@@ -57,11 +63,10 @@ export default function Rewind({ household, api }) {
       <section className="card form">
         <h2>¿A cuándo?</h2>
         <Chips value={opt} onChange={setOpt} options={OPTS} />
-        {opt === 'otra' && <label>Fecha y hora<input type="datetime-local" value={custom} max={localInput(Date.now())} onChange={e => e.target.value && setCustom(e.target.value)} /></label>}
-        <p className="tiny muted" style={{ margin: 0 }}>Como estaba el {fmt(at)}</p>
+        {at && <p className="tiny muted" style={{ margin: 0 }}>{opt === 'ultimo' ? 'Lo último se cambió el ' + fmt(at) : 'Como estaba el ' + fmt(at)}</p>}
 
         {err ? <p className="warn-t tiny">{err}</p> : !prev ? <span className="loading" /> : total === 0 ? (
-          <p className="muted">No ha habido cambios desde entonces: no hay nada que deshacer.</p>
+          <p className="muted">{opt === 'ultimo' ? 'Todavía no hay cambios que deshacer.' : 'No ha habido cambios desde entonces: no hay nada que deshacer.'}</p>
         ) : (
           <div className="rw-sum">
             <div className="rw-nums">
@@ -76,7 +81,7 @@ export default function Rewind({ household, api }) {
           </div>
         )}
         {tooOld && <p className="tiny warn-t">El historial empieza el {fmt(prev.oldest)}: lo anterior no se puede recuperar.</p>}
-        <button className="btn primary big" disabled={busy || !total} onClick={() => go(at, 'el ' + fmt(at))}>{busy ? 'Volviendo…' : 'Volver a ese momento'}</button>
+        <button className="btn primary big" disabled={busy || !total} onClick={() => go(at, opt === 'ultimo' ? 'antes del último cambio' : 'el ' + fmt(at))}>{busy ? 'Volviendo…' : opt === 'ultimo' ? 'Deshacer el último cambio' : 'Volver a ese momento'}</button>
       </section>
       <p className="muted center tiny">Se guardan los últimos 15 días de cambios.</p>
     </div>

@@ -70,6 +70,7 @@ export const auth = {
   },
   async signOut() {
     if (DEMO) { const d = demoInit(); d.signed = false; demoSave(d); return }
+    Object.keys(localStorage).filter(k => k.startsWith('cache:')).forEach(k => localStorage.removeItem(k))
     await supabase.auth.signOut()
   },
 }
@@ -293,7 +294,7 @@ function summarize(then, now) {
 export async function rewindPreview(householdId, at) {
   if (DEMO) {
     const then = demoStateAt(at), snaps = JSON.parse(localStorage.getItem(LS + '-snaps') || '[]')
-    return { ...(then ? summarize(then, demoLoad()) : { remove: 0, recover: 0, revert: 0, examples: [] }), oldest: snaps[0]?.at || null }
+    return { ...(then ? summarize(then, demoLoad()) : { remove: 0, recover: 0, revert: 0, examples: [] }), oldest: snaps[0]?.at || null, before_last: snaps.length ? new Date(new Date(snaps[snaps.length - 1].at) - 1).toISOString() : null }
   }
   const { data, error } = await supabase.rpc('rewind_preview', { p_household: householdId, p_at: at })
   if (error) throw error

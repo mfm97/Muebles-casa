@@ -1,13 +1,29 @@
 // Service worker: funciona sin conexión (lo básico) y recibe notificaciones push.
-const CACHE = 'muebles-v7'
+const CACHE = 'muebles-v8'
 self.addEventListener('install', e => { self.skipWaiting() })
 self.addEventListener('activate', e => e.waitUntil(
-  caches.keys().then(ks => Promise.all(ks.filter(k => k !== CACHE).map(k => caches.delete(k)))).then(() => self.clients.claim())))
+  caches.keys().then(ks => Promise.all(ks.filter(k => k !== CACHE && k !== IMG).map(k => caches.delete(k)))).then(() => self.clients.claim())))
+const IMG = 'muebles-fotos'
+const put = (name, req, r) => { if (r.ok) { const c = r.clone(); caches.open(name).then(ca => ca.put(req, c)) } return r }
 self.addEventListener('fetch', e => {
-  const u = new URL(e.request.url)
-  if (e.request.method !== 'GET' || u.origin !== location.origin) return
-  e.respondWith(fetch(e.request).then(r => { const c = r.clone(); caches.open(CACHE).then(ca => ca.put(e.request, c)); return r })
-    .catch(() => caches.match(e.request).then(r => r || caches.match('./'))))
+  const req = e.request, u = new URL(req.url)
+  if (req.method !== 'GET') return
+  // Fotos reducidas: de la caché al instante
+  if (u.hostname === 'wsrv.nl') {
+    e.respondWith(caches.match(req).then(r => r || fetch(req).then(n => put(IMG, req, n))))
+    return
+  }
+  if (u.origin !== location.origin) return
+  // Archivos con huella (assets/…): nunca cambian, siempre de la caché
+  if (u.pathname.includes('/assets/')) {
+    e.respondWith(caches.match(req).then(r => r || fetch(req).then(n => put(CACHE, req, n))))
+    return
+  }
+  // La página: se abre al momento con la copia guardada y se actualiza por detrás
+  e.respondWith(caches.match(req).then(cached => {
+    const net = fetch(req).then(n => put(CACHE, req, n)).catch(() => cached || caches.match('./'))
+    return cached || net
+  }))
 })
 self.addEventListener('push', e => {
   let d = {}; try { d = e.data.json() } catch { d = { title: 'Muebles', body: e.data && e.data.text() } }

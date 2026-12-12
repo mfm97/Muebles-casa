@@ -48,12 +48,15 @@ export function Header({ title, onBack, right, sub }) {
   )
 }
 
-export function Photo({ src, alt, size = 64 }) {
-  const [bad, setBad] = useState(false)
-  useEffect(() => setBad(false), [src])
+// Las fotos de las tiendas pesan mucho (a veces 2000 px): se piden reducidas a un servicio de imágenes y se guardan en el móvil
+export const thumb = (src, w) => /^https?:\/\//.test(src || '') ? `https://wsrv.nl/?url=${encodeURIComponent(src)}&w=${w}&fit=inside&we&output=webp&q=78` : src
+export function Photo({ src, alt, size = 64, w }) {
+  const [fail, setFail] = useState(0)
+  useEffect(() => setFail(0), [src])
   const st = typeof size === 'number' ? { width: size, height: size } : undefined
-  if (!src || bad) return <div className="ph ph-empty" style={st}><Icon n="sofa" /></div>
-  return <img className="ph" src={src} alt={alt || ''} loading="lazy" referrerPolicy="no-referrer" style={st} onError={() => setBad(true)} />
+  if (!src || fail > 1) return <div className="ph ph-empty" style={st}><Icon n="sofa" /></div>
+  const url = fail ? src : thumb(src, w || (typeof size === 'number' ? Math.min(size * 3, 400) : 480))
+  return <img className="ph" src={url} alt={alt || ''} loading="lazy" decoding="async" referrerPolicy="no-referrer" style={st} onError={() => setFail(f => f + 1)} />
 }
 
 export function Collage({ items }) {
