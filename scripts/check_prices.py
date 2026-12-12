@@ -299,6 +299,54 @@ def deliver(conn, item, changes):
                         cur.execute("delete from push_subscriptions where id=%s", (sub["id"],))
 
 
+VERBS = {"added": ("ha añadido", "mueble", "muebles"), "bought": ("ha comprado", "mueble", "muebles"),
+         "edited": ("ha cambiado", "mueble", "muebles"), "discarded": ("ha descartado", "mueble", "muebles"),
+         "restored": ("ha recuperado", "mueble", "muebles"), "deleted": ("ha borrado", "mueble", "muebles"),
+         "space": ("ha apuntado medidas de", "hueco", "huecos"), "coupon": ("ha guardado", "código", "códigos")}
+
+
+def push_activity(conn):
+    """Avisa a cada persona de lo que ha hecho la otra (agrupado)."""
+    try:
+        with conn.cursor(row_factory=dict_row) as cur:
+            cur.execute("""select a.*, coalesce(m.display_name, 'Tu pareja') as who from activity a
+                           left join members m on m.user_id = a.actor and m.household_id = a.household_id
+                           where not a.pushed and a.updated_at < now() - interval '2 minutes'
+                           order by a.id""")
+            rows = cur.fetchall()
+            if not rows:
+                return
+            groups = {}
+            for r in rows:
+                groups.setdefault((r["household_id"], r["actor"]), []).append(r)
+            for (hh, actor), acts in groups.items():
+                counts = {}
+                for a in acts:
+                    counts.setdefault(a["kind"], []).append(a["title"])
+                parts = []
+                for kind, titles in counts.items():
+                    verb, one, many = VERBS.get(kind, ("ha cambiado", "cosa", "cosas"))
+                    parts.append(f"{verb} «{titles[0]}»" if len(titles) == 1 else f"{verb} {len(titles)} {many}")
+                who = acts[0]["who"]
+                title = f"Novedades de {who}"
+                body = (who + " " + ", ".join(parts))[:180]
+                img = next((a["image_url"] for a in acts if a["image_url"]), None)
+                cur.execute("""select m.user_id from members m left join notification_prefs p on p.user_id = m.user_id
+                               where m.household_id = %s and m.user_id is distinct from %s and coalesce(p.partner_activity, true)""",
+                            (hh, actor))
+                for (uid,) in [(u["user_id"],) for u in cur.fetchall()]:
+                    cur.execute("select * from push_subscriptions where user_id=%s", (uid,))
+                    for sub in cur.fetchall():
+                        ok = send_push(sub, {"title": title, "body": body, "tag": f"actividad-{actor}",
+                                             "url": os.environ.get("APP_URL", "./") + "#/avisos?tab=novedades", "image": img})
+                        if not ok:
+                            cur.execute("delete from push_subscriptions where id=%s", (sub["id"],))
+                cur.execute("update activity set pushed = true where id = any(%s)", ([a["id"] for a in acts],))
+                print(f"Novedades enviadas: {body}")
+    except Exception as e:
+        print(f"No se pudieron enviar las novedades: {e}")
+
+
 def probe(urls):
     for u in urls:
         try:
@@ -329,6 +377,7 @@ def main():
             q += " and status = 'pending'"
         cur.execute(q + " order by store, created_at")
         items = cur.fetchall()
+    push_activity(conn)
     print(f"Revisando {len(items)} muebles")
     last_host = None
     ok = fail = 0

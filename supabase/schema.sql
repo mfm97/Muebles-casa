@@ -1,4 +1,4 @@
--- Esquema de la app de muebles. Idempotente: se puede ejecutar varias veces. (v5)
+-- Esquema de la app de muebles. Idempotente: se puede ejecutar varias veces. (v6)
 
 create extension if not exists pgcrypto;
 
@@ -337,4 +337,82 @@ begin
       execute format('alter publication supabase_realtime add table public.%I', t);
     end if;
   end loop;
+end $$;
+
+-- Novedades: quién ha añadido, comprado o cambiado qué
+create table if not exists public.activity (
+  id bigserial primary key,
+  household_id uuid not null references public.households(id) on delete cascade,
+  actor uuid references auth.users(id) on delete set null,
+  kind text not null,              -- added, bought, discarded, restored, edited, deleted, space, coupon
+  item_id uuid references public.items(id) on delete set null,
+  title text not null,             -- nombre del mueble / hueco / código
+  detail text,
+  image_url text,
+  pushed boolean not null default false,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+create index if not exists activity_hh_idx on public.activity(household_id, updated_at desc);
+alter table public.activity enable row level security;
+drop policy if exists act_sel on public.activity;
+create policy act_sel on public.activity for select using (public.is_member(household_id));
+alter table public.notification_prefs add column if not exists partner_activity boolean not null default true;
+
+create or replace function public.log_activity() returns trigger
+language plpgsql security definer set search_path = public as $$
+declare
+  who uuid := auth.uid();
+  k text; t text; d text; img text; hh uuid; iid uuid;
+  recent bigint;
+begin
+  if who is null then return coalesce(new, old); end if;  -- cambios automáticos (revisión de precios): no cuentan
+  if tg_table_name = 'items' then
+    hh := coalesce(new.household_id, old.household_id); iid := coalesce(new.id, old.id);
+    t := coalesce(new.name, old.name); img := coalesce(new.image_url, old.image_url);
+    if tg_op = 'INSERT' then
+      k := case when new.status = 'bought' then 'bought' else 'added' end;
+      d := case when new.status = 'bought' then 'por ' || coalesce(new.bought_price::text || ' €', '?') else null end;
+    elsif tg_op = 'DELETE' then k := 'deleted'; iid := null;
+    elsif new.status is distinct from old.status then
+      k := case new.status when 'bought' then 'bought' when 'discarded' then 'discarded' else 'restored' end;
+      d := case when new.status = 'bought' then 'por ' || coalesce(new.bought_price::text || ' €', '?') end;
+    elsif (new.name, new.url, new.noted_price, new.room_id, new.list_id, new.quantity, new.option_group, new.target_price, new.notes, new.image_url, new.width, new.depth, new.height, new.space_id, new.bought_price)
+          is distinct from (old.name, old.url, old.noted_price, old.room_id, old.list_id, old.quantity, old.option_group, old.target_price, old.notes, old.image_url, old.width, old.depth, old.height, old.space_id, old.bought_price) then
+      k := 'edited';
+    else
+      return new;
+    end if;
+    if k = 'edited' then
+      select id into recent from activity where actor = who and item_id = iid and kind in ('edited', 'added') and updated_at > now() - interval '15 minutes' order by id desc limit 1;
+      if recent is not null then
+        update activity set updated_at = now(), title = t, image_url = img where id = recent;
+        return new;
+      end if;
+    end if;
+  elsif tg_table_name = 'spaces' then
+    if tg_op <> 'INSERT' then return coalesce(new, old); end if;
+    hh := new.household_id; k := 'space'; t := new.name;
+    d := concat_ws(' × ', new.max_width, new.max_depth, new.max_height) || ' cm';
+  elsif tg_table_name = 'coupons' then
+    if tg_op <> 'INSERT' then return coalesce(new, old); end if;
+    hh := new.household_id; k := 'coupon'; t := new.code; d := new.store;
+  end if;
+  insert into activity(household_id, actor, kind, item_id, title, detail, image_url)
+    values (hh, who, k, iid, t, d, img);
+  return coalesce(new, old);
+end $$;
+
+drop trigger if exists items_activity on public.items;
+create trigger items_activity after insert or update or delete on public.items for each row execute function public.log_activity();
+drop trigger if exists spaces_activity on public.spaces;
+create trigger spaces_activity after insert on public.spaces for each row execute function public.log_activity();
+drop trigger if exists coupons_activity on public.coupons;
+create trigger coupons_activity after insert on public.coupons for each row execute function public.log_activity();
+
+do $$ begin
+  if exists (select 1 from pg_publication where pubname = 'supabase_realtime')
+     and not exists (select 1 from pg_publication_tables where pubname = 'supabase_realtime' and schemaname = 'public' and tablename = 'activity') then
+    alter publication supabase_realtime add table public.activity;
+  end if;
 end $$;
