@@ -102,7 +102,7 @@ export default function BulkAdd({ data, api }) {
             <div className="card" style={{ margin: 0 }}>
               <p className="eyebrow">Vamos a añadir {parsed.length - already} {parsed.length - already === 1 ? 'mueble' : 'muebles'}{already ? ` · ${already} ya estaban (solo se completan)` : ''}</p>
               {parsed.slice(0, 50).map((p, k) => (
-                <div key={k} className="bulk-row"><span>{p.name || (p.url ? nameFromUrl(p.url) : '')}{p.room ? <small className="muted"> · {p.room.name}</small> : null}</span><b>{p.price != null ? eur(p.price, 0) : p.url ? storeFromUrl(p.url) : ''}</b></div>
+                <div key={k} className="bulk-row"><span>{p.name || (p.url ? nameFromUrl(p.url) : '')}{p.room ? <small className="muted"> · {p.room.name}</small> : null}</span><b>{p.price != null ? eur(p.price) : p.url ? storeFromUrl(p.url) : ''}</b></div>
               ))}
             </div>
           )}
@@ -116,7 +116,7 @@ export default function BulkAdd({ data, api }) {
               <button key={r.id} className="row" onClick={() => go('/item/' + r.id)}>
                 <Photo src={r.image_url} size={46} />
                 <div className="row-m"><b>{r.name}</b><small>{r.store || ''}</small></div>
-                <div className="row-p">{r.state === 'reading' || r.state === 'wait' ? <span className="loading" /> : <b>{eur(r.current_price ?? r.noted_price, 0)}</b>}
+                <div className="row-p">{r.state === 'reading' || r.state === 'wait' ? <span className="loading" /> : <b>{eur(r.current_price ?? r.noted_price)}</b>}
                   {r.existed ? <small>ya estaba</small> : r.state === 'partial' && <small>sin precio</small>}</div>
               </button>
             ))}

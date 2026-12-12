@@ -22,7 +22,7 @@ export function Rooms({ data, api }) {
             <button key={r.id} className="room" onClick={() => go('/estancia/' + r.id)}>
               <Collage items={ri} />
               <b>{r.name}</b>
-              <small>{ri.length ? `${ri.filter(i => i.status === 'bought').length} de ${ri.length} · ${eur(s + p, 0)}` : 'Vacía'}</small>
+              <small>{ri.length ? `${ri.filter(i => i.status === 'bought').length} de ${ri.length} · ${eur(s + p)}` : 'Vacía'}</small>
               <Meter value={s} max={r.budget || s + p} />
             </button>
           )
@@ -60,7 +60,7 @@ export function GroupedGrid({ items, sub, spaces = [] }) {
   return (<>
     {multi.map(([g, v]) => (
       <section key={g}>
-        <div className="sec"><h3>{g}</h3><span className="muted tiny">{v.length} opciones{v.some(i => linePrice(i) != null) ? ' · desde ' + eur(Math.min(...v.filter(i => linePrice(i) != null).map(linePrice)), 0) : ''}</span></div>
+        <div className="sec"><h3>{g}</h3><span className="muted tiny">{v.length} opciones{v.some(i => linePrice(i) != null) ? ' · desde ' + eur(Math.min(...v.filter(i => linePrice(i) != null).map(linePrice))) : ''}</span></div>
         <div className="rail">{v.sort((a, b) => (linePrice(a) ?? 1e9) - (linePrice(b) ?? 1e9)).map(i => <ProductCard key={i.id} it={i} sub={sub?.(i)} noFit={nf(i)} />)}</div>
       </section>
     ))}
@@ -86,9 +86,9 @@ export function RoomDetail({ data, api, id }) {
       <Header title={room.name} onBack right={<button className="icon-btn" onClick={() => setEdit(true)} aria-label="Editar"><Icon n="edit" /></button>} />
       {ri.length > 0 && <div className="cover"><Collage items={ri} /></div>}
       <div className="stats">
-        <div><span>Gastado</span><b>{eur(s, 0)}</b></div>
-        <div><span>Falta</span><b>{eur(p, 0)}</b></div>
-        {room.budget && <div><span>Presupuesto</span><b>{eur(room.budget, 0)}</b></div>}
+        <div><span>Gastado</span><b>{eur(s)}</b></div>
+        <div><span>Falta</span><b>{eur(p)}</b></div>
+        {room.budget && <div><span>Presupuesto</span><b>{eur(room.budget)}</b></div>}
       </div>
       <div className="sec"><h3>Medidas</h3><button onClick={() => setSpace({})}>+ Añadir hueco</button></div>
       {spaces.length === 0 ? <p className="muted tiny" style={{ marginTop: -4 }}>Apunta el espacio máximo de cada sitio (por ejemplo, el del mueble de la tele) y os avisaremos si un mueble no cabe.</p> : (

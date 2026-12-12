@@ -81,8 +81,8 @@ export function ProductCard({ it, sub, noFit }) {
       </div>
       <b>{it.name}</b>
       <div className="pr">
-        <span>{eur(price, 0)}</span>
-        {it.status === 'pending' && disc > 1 && <s>{eur(it.regular_price * (it.quantity || 1), 0)}</s>}
+        <span>{eur(price)}</span>
+        {it.status === 'pending' && disc > 1 && <s>{eur(it.regular_price * (it.quantity || 1))}</s>}
         {it.quantity > 1 && <small>{it.quantity} uds.</small>}
       </div>
       {sub && <small>{sub}</small>}

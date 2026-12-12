@@ -43,11 +43,11 @@ export default function Home({ data, household, user }) {
       </>) : (<>
         <section className="hero">
           <p className="eyebrow">Falta por comprar</p>
-          <p className="display">{eur(pendingTotal, 0)}</p>
+          <p className="display">{eur(pendingTotal)}</p>
           <div className="hero-sub">
-            <div><span>Gastado</span><b>{eur(spent, 0)}</b></div>
-            {budget ? <div><span>Presupuesto</span><b>{eur(budget, 0)}</b></div> : null}
-            {budget ? <div><span>{total > budget ? 'Te pasas' : 'Sobra'}</span><b style={{ color: total > budget ? '#ff8a8d' : 'var(--lime)' }}>{eur(Math.abs(budget - total), 0)}</b></div> : null}
+            <div><span>Gastado</span><b>{eur(spent)}</b></div>
+            {budget ? <div><span>Presupuesto</span><b>{eur(budget)}</b></div> : null}
+            {budget ? <div><span>{total > budget ? 'Te pasas' : 'Sobra'}</span><b style={{ color: total > budget ? '#ff8a8d' : 'var(--lime)' }}>{eur(Math.abs(budget - total))}</b></div> : null}
           </div>
           <div className="stack" title="Gastado por estancia">
             {roomSpent.map(x => <i key={x.r.id} style={{ width: (x.v / Math.max(total, budget || 0) * 100) + '%', background: SHADES[x.k % SHADES.length] }} />)}
@@ -93,7 +93,7 @@ export default function Home({ data, household, user }) {
               <button key={r.id} className="room" onClick={() => go('/estancia/' + r.id)}>
                 <Collage items={ri} />
                 <b>{r.name}</b>
-                <small>{ri.filter(i => i.status === 'bought').length} de {ri.length} · {eur(s + p, 0)}</small>
+                <small>{ri.filter(i => i.status === 'bought').length} de {ri.length} · {eur(s + p)}</small>
                 <Meter value={s} max={s + p} />
               </button>
             )

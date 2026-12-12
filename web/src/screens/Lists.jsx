@@ -25,7 +25,7 @@ export function Lists({ data, api }) {
             <button key={l.id} className="row" onClick={() => go('/lista/' + l.id)}>
               <span className="row-i">{l.icon || <Icon n="list" />}</span>
               <div className="row-m"><b>{l.name}</b><small>{li.length} muebles · {li.filter(i => i.status === 'bought').length} comprados</small></div>
-              <div className="row-p"><b>{eur(li.filter(i => i.status === 'pending').reduce((s, i) => s + (linePrice(i) || 0), 0), 0)}</b><small>pendiente</small></div>
+              <div className="row-p"><b>{eur(li.filter(i => i.status === 'pending').reduce((s, i) => s + (linePrice(i) || 0), 0))}</b><small>pendiente</small></div>
             </button>
           )
         })}
@@ -59,7 +59,7 @@ export function ListDetail({ data, api, id }) {
   const room = i => data.rooms.find(r => r.id === i.room_id)
   return (
     <div className="page">
-      <Header title={smart ? smart[2] : list.name} sub={`${items.length} muebles · ${eur(total, 0)}`} onBack
+      <Header title={smart ? smart[2] : list.name} sub={`${items.length} muebles · ${eur(total)}`} onBack
         right={list && <button className="icon-btn" aria-label="Eliminar lista" onClick={async () => { if (confirm('¿Eliminar la lista? Los muebles no se borran.')) { await api.del('lists', id); go('/listas') } }}><Icon n="trash" /></button>} />
       {list && <button className="btn small" style={{ margin: '4px 0 14px' }} onClick={() => setPicking(true)}><Icon n="plus" />Añadir muebles ya guardados</button>}
       {items.length ? <div className="pgrid">{items.map(i => <ProductCard key={i.id} it={i} sub={room(i)?.name} />)}</div>
