@@ -1,5 +1,5 @@
 // Service worker: funciona sin conexión (lo básico) y recibe notificaciones push.
-const CACHE = 'muebles-v12'
+const CACHE = 'muebles-v13'
 self.addEventListener('install', e => { self.skipWaiting() })
 self.addEventListener('activate', e => e.waitUntil(
   caches.keys().then(ks => Promise.all(ks.filter(k => k !== CACHE && k !== IMG).map(k => caches.delete(k)))).then(() => self.clients.claim())))

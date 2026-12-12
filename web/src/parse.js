@@ -28,8 +28,12 @@ const SKIP_DIM = /(asiento|patas|pata|brazo|respaldo|cabecero|paquete|embalaje|c
 
 function dimValue(v) {
   // "180 cm - 240 cm - 300" → {min:180, max:300}; "Ø85" → 85
-  const nums = String(v).replace(/\./g, '').match(/\d+(?:,\d+)?/g)?.map(x => toNum(x)) || []
+  // "8.4 cm" es 8,4 (decimal); "1.200 mm" es 1200 (miles)
+  const t = String(v)
+  let nums = t.replace(/(\d)\.(?=\d{3}(?!\d))/g, '$1').match(/\d+(?:[.,]\d+)?/g)?.map(x => toNum(x)) || []
   if (!nums.length) return null
+  const f = /\d\s*mm\b/i.test(t) ? 0.1 : /\d\s*m\b/i.test(t) && !/cm/i.test(t) ? 100 : 1
+  if (f !== 1) nums = nums.map(n => Math.round(n * f * 10) / 10)
   return { min: Math.min(...nums), max: Math.max(...nums), text: clean(String(v)) }
 }
 
