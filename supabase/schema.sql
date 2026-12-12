@@ -1,4 +1,4 @@
--- Esquema de la app de muebles. Idempotente: se puede ejecutar varias veces. (v3)
+-- Esquema de la app de muebles. Idempotente: se puede ejecutar varias veces. (v4)
 
 create extension if not exists pgcrypto;
 
@@ -263,7 +263,11 @@ begin
   if not r ? 'price' then
     v := coalesce(substring(html from '<meta[^>]+property=["''](?:product|og):price:amount["''][^>]+content=["'']([^"'']+)'),
                   substring(html from '<meta[^>]+itemprop=["'']price["''][^>]+content=["'']([^"'']+)'),
-                  substring(html from 'itemprop=["'']price["''][^>]*content=["'']([^"'']+)'));
+                  substring(html from 'itemprop=["'']price["''][^>]*content=["'']([^"'']+)'),
+                  substring(html from '<meta[^>]+content=["'']([0-9.,]+)["''][^>]+property=["''](?:product|og):price:amount'),
+                  substring(html from 'content=["'']([0-9.,]+)["''][^>]*itemprop=["'']price'),
+                  substring(html from 'data-price-amount=["'']([0-9.,]+)'),
+                  substring(html from '"price"\s*:\s*"?([0-9]+(?:[.,][0-9]+)?)'));
     if v is not null then r := r || jsonb_build_object('price', v); end if;
   end if;
   return r;
