@@ -332,6 +332,7 @@ def main():
     print(f"Revisando {len(items)} muebles")
     last_host = None
     ok = fail = 0
+    by_store = {}
     for item in items:
         host = urlparse(item["url"]).netloc
         if host == last_host:
@@ -341,14 +342,22 @@ def main():
             changes = process(conn, item)
             deliver(conn, item, changes)
             ok += 1
+            st = by_store.setdefault(store_from_url(item["url"]), [0, 0, ""])
+            st[0] += 1
             print(f"OK   {item['name'][:50]:50} {changes and [c[0] for c in changes] or ''}")
         except Exception as e:
             fail += 1
+            st = by_store.setdefault(store_from_url(item["url"]), [0, 0, ""])
+            st[1] += 1
+            st[2] = str(e)[:80]
             with conn.cursor() as cur:
                 cur.execute("update items set last_error=%s, last_checked=now(), fetch_requested=false where id=%s",
                             (str(e)[:300], item["id"]))
             print(f"FAIL {item['name'][:50]:50} {e}")
     print(f"Hecho: {ok} bien, {fail} con error")
+    if items:
+        lines = [f"{k}: {v[0]} bien, {v[1]} mal {v[2]}" for k, v in sorted(by_store.items())]
+        print("::notice title=Resumen tiendas::" + "%0A".join(lines).replace("::", ":"))
 
 
 if __name__ == "__main__":
