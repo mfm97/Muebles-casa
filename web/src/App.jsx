@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react'
 import * as db from './db'
 import { go, Icon } from './ui'
 import BulkAdd from './screens/BulkAdd'
+import Rewind from './screens/Rewind'
 import Coupons from './screens/Coupons'
 import Login, { Onboarding } from './screens/Login'
 import Home from './screens/Home'
@@ -88,6 +89,7 @@ export default function App() {
     case 'nuevo': screen = <ItemForm key={hash} {...props} />; break
     case 'cupones': screen = <Coupons {...props} />; tab = ''; break
     case 'varios': screen = <BulkAdd {...props} />; tab = ''; break
+    case 'atras': screen = <Rewind {...props} />; tab = ''; break
     case 'editar': screen = <ItemForm key={id} {...props} id={id} />; break
     case 'gastos': screen = <Spending {...props} />; break
     case 'plan': screen = <Planner {...props} />; tab = ''; break
@@ -98,7 +100,7 @@ export default function App() {
   const seen = localStorage.getItem('novedadesVistas') || ''
   const unread = data.notifications.filter(n => !n.read).length + (data.activity || []).filter(a => a.actor !== user.id && a.updated_at > seen).length
   const tabs = [['', 'home', 'Inicio'], ['estancias', 'rooms', 'Estancias'], null, ['listas', 'list', 'Listas'], ['gastos', 'euro', 'Gastos']]
-  const hideNav = ['nuevo', 'editar', 'item', 'varios'].includes(route)
+  const hideNav = ['nuevo', 'editar', 'item', 'varios', 'atras'].includes(route)
   return (
     <>
       {db.DEMO && <div className="demo">Modo prueba: los datos se guardan solo en este móvil</div>}

@@ -1,4 +1,4 @@
--- Esquema de la app de muebles. Idempotente: se puede ejecutar varias veces. (v7)
+-- Esquema de la app de muebles. Idempotente: se puede ejecutar varias veces. (v8)
 
 create extension if not exists pgcrypto;
 
@@ -366,7 +366,7 @@ declare
   k text; t text; d text; img text; hh uuid; iid uuid;
   recent bigint;
 begin
-  if who is null then return coalesce(new, old); end if;  -- cambios automáticos (revisión de precios): no cuentan
+  if who is null or public.skip_activity_when_rewinding() then return coalesce(new, old); end if;  -- cambios automáticos (revisión de precios): no cuentan
   if tg_table_name = 'items' then
     hh := coalesce(new.household_id, old.household_id); iid := coalesce(new.id, old.id);
     t := coalesce(new.name, old.name); img := coalesce(new.image_url, old.image_url);
@@ -418,3 +418,125 @@ do $$ begin
 end $$;
 
 alter table public.items add column if not exists variant text;
+
+-- ── Botón de seguridad: historial de cambios para volver a como estaba la casa a una hora concreta ──
+create table if not exists public.changes (
+  id bigserial primary key,
+  household_id uuid not null references public.households(id) on delete cascade,
+  tbl text not null,
+  row_id uuid not null,
+  op text not null,            -- INSERT, UPDATE, DELETE
+  old jsonb,                   -- cómo estaba la fila antes del cambio (null si se acababa de crear)
+  title text,
+  actor uuid,
+  at timestamptz not null default now()
+);
+create index if not exists changes_hh_idx on public.changes(household_id, at);
+alter table public.changes enable row level security;
+drop policy if exists changes_sel on public.changes;
+create policy changes_sel on public.changes for select using (public.is_member(household_id));
+
+create or replace function public.track_change() returns trigger
+language plpgsql security definer set search_path = public as $$
+declare
+  who uuid := auth.uid();
+  o jsonb := case when tg_op = 'INSERT' then null else to_jsonb(old) end;
+  n jsonb := case when tg_op = 'DELETE' then null else to_jsonb(new) end;
+  r jsonb := coalesce(n, o);
+begin
+  -- La revisión automática de precios solo cambia precios y stock: no hace falta guardarla
+  if tg_op = 'UPDATE' and (who is null or o = n) then return new; end if;
+  insert into changes(household_id, tbl, row_id, op, old, title, actor)
+  values (case when tg_table_name = 'households' then (r->>'id')::uuid else (r->>'household_id')::uuid end,
+          tg_table_name, (r->>'id')::uuid, tg_op, o, coalesce(r->>'name', r->>'code'), who);
+  return coalesce(new, old);
+end $$;
+
+do $$
+declare t text;
+begin
+  foreach t in array array['rooms','lists','items','spaces','coupons'] loop
+    execute format('drop trigger if exists %1$s_changes on public.%1$s', t);
+    execute format('create trigger %1$s_changes after insert or update or delete on public.%1$s for each row execute function public.track_change()', t);
+  end loop;
+end $$;
+drop trigger if exists households_changes on public.households;
+create trigger households_changes after update on public.households for each row execute function public.track_change();
+
+-- Durante una vuelta atrás no se apuntan novedades fila a fila (se apunta una sola)
+create or replace function public.skip_activity_when_rewinding() returns boolean language sql stable as
+$$ select coalesce(current_setting('app.rewinding', true), '') = 'on' $$;
+
+-- Qué se desharía si volvemos a p_at (para enseñarlo antes de confirmar)
+create or replace function public.rewind_preview(p_household uuid, p_at timestamptz) returns jsonb
+language plpgsql stable security definer set search_path = public as $$
+declare res jsonb;
+begin
+  if not public.is_member(p_household) then raise exception 'No perteneces a esta casa'; end if;
+  with first as (
+    select distinct on (tbl, row_id) tbl, row_id, op, title from changes
+    where household_id = p_household and at > p_at order by tbl, row_id, id
+  ), last as (
+    select distinct on (tbl, row_id) tbl, row_id, op from changes
+    where household_id = p_household and at > p_at order by tbl, row_id, id desc
+  ), eff as (
+    select f.tbl, f.title,
+      case when f.op = 'INSERT' and l.op = 'DELETE' then null
+           when f.op = 'INSERT' then 'remove'
+           when l.op = 'DELETE' then 'recover'
+           else 'revert' end as what
+    from first f join last l using (tbl, row_id)
+  )
+  select jsonb_build_object(
+    'remove', count(*) filter (where what = 'remove'),
+    'recover', count(*) filter (where what = 'recover'),
+    'revert', count(*) filter (where what = 'revert'),
+    'examples', coalesce((select jsonb_agg(x) from (select jsonb_build_object('what', what, 'tbl', tbl, 'title', title) x
+                 from eff where what is not null order by (tbl = 'items') desc limit 8) s), '[]'::jsonb),
+    'oldest', (select min(at) from changes where household_id = p_household))
+  into res from eff;
+  return res;
+end $$;
+
+-- Vuelve la casa a como estaba en p_at. Se puede deshacer volviendo a 'undo_at'.
+create or replace function public.rewind_to(p_household uuid, p_at timestamptz) returns jsonb
+language plpgsql security definer set search_path = public as $$
+declare
+  c record; cols text; ok boolean; n int := 0;
+  skip text[] := array['id','household_id','created_at','updated_at','current_price','regular_price','in_stock','stock_text',
+                       'last_checked','last_error','fetch_requested','invite_code','created_by'];
+  ord text[] := array['households','rooms','lists','spaces','items','coupons'];
+begin
+  if not public.is_member(p_household) then raise exception 'No perteneces a esta casa'; end if;
+  perform set_config('app.rewinding', 'on', true);
+  create temp table if not exists _rw (tbl text, row_id uuid, first_op text, target jsonb) on commit drop;
+  truncate _rw;
+  insert into _rw select distinct on (tbl, row_id) tbl, row_id, op, old from changes
+    where household_id = p_household and at > p_at order by tbl, row_id, id;
+  -- 1) Recuperar lo borrado y deshacer cambios (primero estancias, luego muebles)
+  for c in select * from _rw where target is not null order by array_position(ord, tbl) loop
+    execute format('select exists(select 1 from public.%I where id = $1)', c.tbl) into ok using c.row_id;
+    if ok then
+      select string_agg(quote_ident(column_name), ',') into cols from information_schema.columns
+        where table_schema = 'public' and table_name = c.tbl and column_name <> all(skip);
+      execute format('update public.%1$I t set (%2$s) = (select %2$s from jsonb_populate_record(null::public.%1$I, $1)) where id = $2', c.tbl, cols)
+        using c.target, c.row_id;
+    else
+      execute format('insert into public.%1$I select * from jsonb_populate_record(null::public.%1$I, $1)', c.tbl) using c.target;
+    end if;
+    n := n + 1;
+  end loop;
+  -- 2) Quitar lo que se añadió después (primero muebles, luego estancias)
+  for c in select * from _rw where target is null order by array_position(ord, tbl) desc loop
+    execute format('delete from public.%I where id = $1', c.tbl) using c.row_id;
+    n := n + 1;
+  end loop;
+  insert into activity(household_id, actor, kind, title)
+    values (p_household, auth.uid(), 'rewind',
+            'el ' || to_char(p_at at time zone 'Europe/Madrid', 'DD/MM "a las" HH24:MI'));
+  return jsonb_build_object('changed', n, 'undo_at', now() - interval '1 microsecond');
+end $$;
+revoke execute on function public.rewind_to(uuid, timestamptz) from public, anon;
+grant execute on function public.rewind_to(uuid, timestamptz) to authenticated;
+revoke execute on function public.rewind_preview(uuid, timestamptz) from public, anon;
+grant execute on function public.rewind_preview(uuid, timestamptz) to authenticated;

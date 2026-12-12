@@ -17,7 +17,22 @@ const LS = 'muebles-demo-v1'
 function demoLoad() {
   try { return JSON.parse(localStorage.getItem(LS)) } catch { return null }
 }
-function demoSave(d) { localStorage.setItem(LS, JSON.stringify(d)) }
+function demoSave(d) {
+  // Modo prueba: guarda fotos del estado para poder volver atrás (como el historial del servidor)
+  try {
+    const snaps = JSON.parse(localStorage.getItem(LS + '-snaps') || '[]')
+    const prev = localStorage.getItem(LS)
+    const last = snaps[snaps.length - 1]
+    if (prev && (!last || Date.now() - new Date(last.at) > 3000)) { snaps.push({ at: new Date().toISOString(), d: prev }); localStorage.setItem(LS + '-snaps', JSON.stringify(snaps.slice(-60))) }
+  } catch { /* sin espacio: no pasa nada */ }
+  localStorage.setItem(LS, JSON.stringify(d))
+}
+function demoStateAt(at) {
+  const snaps = JSON.parse(localStorage.getItem(LS + '-snaps') || '[]')
+  // El estado en 'at' es el que había antes del primer cambio posterior
+  const s = snaps.find(x => x.at > at)
+  return s ? JSON.parse(s.d) : null
+}
 function demoInit() {
   let d = demoLoad()
   if (!d) {
@@ -261,4 +276,39 @@ export async function removeMany(table, ids) {
     const { error } = await supabase.from(table).delete().in('id', ids.slice(i, i + 100))
     if (error) throw error
   }
+}
+
+// ---------- Volver atrás ----------
+function summarize(then, now) {
+  const out = { remove: 0, recover: 0, revert: 0, examples: [] }
+  for (const tbl of ['rooms', 'spaces', 'items', 'coupons', 'lists']) {
+    const a = new Map((then[tbl] || []).map(x => [x.id, x])), b = new Map((now[tbl] || []).map(x => [x.id, x]))
+    for (const [id, x] of b) if (!a.has(id)) { out.remove++; out.examples.push({ what: 'remove', tbl, title: x.name || x.code }) }
+    for (const [id, x] of a) if (!b.has(id)) { out.recover++; out.examples.push({ what: 'recover', tbl, title: x.name || x.code }) }
+      else if (JSON.stringify(x) !== JSON.stringify(b.get(id))) { out.revert++; out.examples.push({ what: 'revert', tbl, title: x.name || x.code }) }
+  }
+  out.examples = out.examples.sort((x, y) => (y.tbl === 'items') - (x.tbl === 'items')).slice(0, 8)
+  return out
+}
+export async function rewindPreview(householdId, at) {
+  if (DEMO) {
+    const then = demoStateAt(at), snaps = JSON.parse(localStorage.getItem(LS + '-snaps') || '[]')
+    return { ...(then ? summarize(then, demoLoad()) : { remove: 0, recover: 0, revert: 0, examples: [] }), oldest: snaps[0]?.at || null }
+  }
+  const { data, error } = await supabase.rpc('rewind_preview', { p_household: householdId, p_at: at })
+  if (error) throw error
+  return data
+}
+export async function rewindTo(householdId, at) {
+  if (DEMO) {
+    const then = demoStateAt(at), undo_at = new Date(Date.now() - 1).toISOString()
+    if (!then) return { changed: 0, undo_at }
+    const cur = demoLoad(); then.signed = cur.signed
+    then.activity = [...(cur.activity || []), { id: uid(), household_id: cur.households[0]?.id, actor: DEMO_USER.id, kind: 'rewind', title: 'el ' + new Date(at).toLocaleString('es-ES', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }).replace(',', ' a las'), created_at: new Date().toISOString(), updated_at: new Date().toISOString() }]
+    await new Promise(r => setTimeout(r, 5)); demoSave(then)
+    return { changed: 1, undo_at }
+  }
+  const { data, error } = await supabase.rpc('rewind_to', { p_household: householdId, p_at: at })
+  if (error) throw error
+  return data
 }

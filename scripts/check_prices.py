@@ -305,7 +305,8 @@ def deliver(conn, item, changes):
 VERBS = {"added": ("ha añadido", "mueble", "muebles"), "bought": ("ha comprado", "mueble", "muebles"),
          "edited": ("ha cambiado", "mueble", "muebles"), "discarded": ("ha descartado", "mueble", "muebles"),
          "restored": ("ha recuperado", "mueble", "muebles"), "deleted": ("ha borrado", "mueble", "muebles"),
-         "space": ("ha apuntado medidas de", "hueco", "huecos"), "coupon": ("ha guardado", "código", "códigos")}
+         "space": ("ha apuntado medidas de", "hueco", "huecos"), "coupon": ("ha guardado", "código", "códigos"),
+         "rewind": ("ha devuelto la casa a como estaba", "momento", "momentos")}
 
 
 def push_activity(conn):
@@ -329,7 +330,7 @@ def push_activity(conn):
                 parts = []
                 for kind, titles in counts.items():
                     verb, one, many = VERBS.get(kind, ("ha cambiado", "cosa", "cosas"))
-                    parts.append(f"{verb} «{titles[0]}»" if len(titles) == 1 else f"{verb} {len(titles)} {many}")
+                    parts.append(f"{verb} {titles[0]}" if kind == "rewind" else f"{verb} «{titles[0]}»" if len(titles) == 1 else f"{verb} {len(titles)} {many}")
                 who = acts[0]["who"]
                 title = f"Novedades de {who}"
                 body = (who + " " + ", ".join(parts))[:180]
@@ -381,6 +382,12 @@ def main():
         cur.execute(q + " order by store, created_at")
         items = cur.fetchall()
     push_activity(conn)
+    try:
+        with conn.cursor() as cur:
+            cur.execute("delete from changes where at < now() - interval '15 days'")
+        conn.commit()
+    except Exception as e:
+        print(f"No se pudo limpiar el historial: {e}")
     print(f"Revisando {len(items)} muebles")
     last_host = None
     ok = fail = 0

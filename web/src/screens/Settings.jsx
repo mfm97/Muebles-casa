@@ -79,7 +79,7 @@ export default function Settings({ data, api, user, household }) {
 
   async function resetAll() {
     const n = data.items.length
-    const word = prompt(`Esto borra los ${n} muebles, los huecos con medidas y los códigos de descuento de la casa, para los dos. Las estancias se quedan (vacías). No se puede deshacer.\n\nEscribe BORRAR para confirmar.`)
+    const word = prompt(`Esto borra los ${n} muebles, los huecos con medidas y los códigos de descuento de la casa, para los dos. Las estancias se quedan (vacías). Si te arrepientes, podrás recuperarlo en "Volver atrás".\n\nEscribe BORRAR para confirmar.`)
     if (word?.trim().toUpperCase() !== 'BORRAR') return
     setBusy(true)
     try {
@@ -141,6 +141,7 @@ export default function Settings({ data, api, user, household }) {
 
       <section className="card">
         <h2>Ordenar la casa</h2>
+        <button className="row" onClick={() => go('/atras')}><span className="row-i"><Icon n="undo" /></span><div className="row-m"><b>Volver atrás</b><small>Deja la casa como estaba hace 1 h, 6 h, 24 h…</small></div></button>
         <button className="row" disabled={busy || !dupCount} onClick={removeDups}><span className="row-i"><Icon n="copy" /></span><div className="row-m"><b>Quitar repetidos{dupCount ? ` (${dupCount})` : ''}</b><small>{dupCount ? 'Se queda el más completo de cada uno, sin perder medidas ni fotos' : 'No hay muebles repetidos'}</small></div></button>
         <button className="row" disabled={busy} onClick={refreshAll}><span className="row-i"><Icon n="ruler" /></span><div className="row-m"><b>Actualizar medidas y fotos</b><small>{prog ? 'Leyendo… ' + prog : 'Vuelve a leer los enlaces y rellena lo que falte'}</small></div></button>
         <button className="row danger" disabled={busy} onClick={resetAll}><span className="row-i"><Icon n="trash" /></span><div className="row-m"><b>Empezar de cero</b><small>Borra todos los muebles de la casa</small></div></button>

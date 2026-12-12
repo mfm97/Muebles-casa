@@ -7,6 +7,7 @@ const VERB = {
   restored: 'ha vuelto a poner pendiente', deleted: 'ha borrado', space: 'ha apuntado las medidas de', coupon: 'ha guardado el código',
 }
 export function describe(a, who) {
+  if (a.kind === 'rewind') return `${who} ${who === 'Tú' ? 'has devuelto' : 'ha devuelto'} la casa a como estaba ${a.title}`
   return `${who} ${VERB[a.kind] || 'ha cambiado'} «${a.title}»${a.detail ? ' ' + (a.kind === 'coupon' ? 'de ' + a.detail : a.detail) : ''}`
 }
 
