@@ -39,4 +39,7 @@ jobs:
       - name: Mantener activa la revisión programada
         if: github.event.schedule == '0 6 * * *'
         env: { GH_TOKEN: '${{ github.token }}' }
-        run: gh api -X PUT "repos/${{ github.repository }}/actions/workflows/prices.yml/enable" || true
+        run: |
+          gh api -X PUT "repos/${{ github.repository }}/actions/workflows/prices.yml/enable" || true
+          # Una visita diaria a Supabase para que el plan gratis no pause el proyecto por inactividad
+          curl -s -o /dev/null -w "Supabase: %{http_code}\n" "https://jpgnxlykwbaviiifcumv.supabase.co/rest/v1/households?select=id&limit=1" -H "apikey: sb_publishable_DPJba5hYX2ic1a2Ke4TMuw_21Uv7rhn" || true

@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import * as db from '../db'
 import { Header, Toggle, go, Icon } from '../ui'
 import seed from '../seed.json'
+import { downloadBackup } from '../backup'
 import { storeFromUrl, itemKey, findDuplicates, previewPatch, pool } from '../util'
 
 const DEF = { partner_activity: true, price_down: true, price_up: false, discount: true, target_reached: true, low_stock: true, back_in_stock: true, min_change_pct: 0 }
@@ -25,6 +26,7 @@ export default function Settings({ data, api, user, household }) {
   const dups = findDuplicates(data.items)
   const dupCount = dups.reduce((n, g) => n + g.remove.length, 0)
   const [prog, setProg] = useState(null)
+  const [bprog, setBprog] = useState(null)
 
   async function importSeed() {
     const keys = new Map(data.items.map(i => [itemKey(i), i]))
@@ -75,6 +77,14 @@ export default function Settings({ data, api, user, household }) {
       })
       alert(`Listo: ${got} de ${todo.length} muebles actualizados. Los de tiendas que bloquean la lectura hay que completarlos a mano.`)
     } finally { setBusy(false); setProg(null) }
+  }
+
+  async function backup() {
+    setBusy(true); setBprog('…')
+    try {
+      const r = await downloadBackup(data, setBprog)
+      if (r.fallos) alert(`Copia descargada, pero ${r.fallos} tickets no se pudieron incluir.`)
+    } catch (e) { alert('No se pudo hacer la copia: ' + e.message) } finally { setBusy(false); setBprog(null) }
   }
 
   async function resetAll() {
@@ -144,6 +154,7 @@ export default function Settings({ data, api, user, household }) {
         <h2>Ordenar la casa</h2>
         <button className="row" onClick={() => go('/atras')}><span className="row-i"><Icon n="undo" /></span><div className="row-m"><b>Volver atrás</b><small>Deja la casa como estaba hace 1 h, 6 h, 24 h…</small></div></button>
         <button className="row" disabled={busy || !dupCount} onClick={removeDups}><span className="row-i"><Icon n="copy" /></span><div className="row-m"><b>Quitar repetidos{dupCount ? ` (${dupCount})` : ''}</b><small>{dupCount ? 'Se queda el más completo de cada uno, sin perder medidas ni fotos' : 'No hay muebles repetidos'}</small></div></button>
+        <button className="row" disabled={busy} onClick={backup}><span className="row-i"><Icon n="download" /></span><div className="row-m"><b>Descargar copia de seguridad</b><small>{bprog ? 'Preparando… ' + bprog : 'Muebles en Excel, tickets y todos los datos en un ZIP. Además se guarda sola cada domingo.'}</small></div></button>
         <button className="row" disabled={busy} onClick={refreshAll}><span className="row-i"><Icon n="ruler" /></span><div className="row-m"><b>Actualizar medidas y fotos</b><small>{prog ? 'Leyendo… ' + prog : 'Vuelve a leer los enlaces y rellena lo que falte'}</small></div></button>
         <button className="row danger" disabled={busy} onClick={resetAll}><span className="row-i"><Icon n="trash" /></span><div className="row-m"><b>Empezar de cero</b><small>Borra todos los muebles de la casa</small></div></button>
       </section>

@@ -1,0 +1,66 @@
+name: Copia de seguridad y mantenimiento
+on:
+  push:
+    branches: [main]
+    paths: ['scripts/backup.py', '.github/workflows/backup.yml']
+  schedule:
+    - cron: '0 3 * * 0'   # cada domingo de madrugada
+  workflow_dispatch:
+permissions:
+  contents: write
+  actions: write
+concurrency: { group: backup, cancel-in-progress: false }
+jobs:
+  copia:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.12', cache: pip, cache-dependency-path: scripts/requirements.txt }
+      - run: pip install -r scripts/requirements.txt
+      - name: Sacar la copia
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          SUPABASE_URL: ${{ vars.SUPABASE_URL || 'https://jpgnxlykwbaviiifcumv.supabase.co' }}
+          SUPABASE_SECRET_KEY: ${{ secrets.SUPABASE_SECRET_KEY }}
+        run: python scripts/backup.py /tmp/copia/datos
+      # El repositorio es público: la copia se cifra (AES-256) antes de guardarla.
+      # Contraseña: el secreto BACKUP_PASSWORD si existe; si no, la cadena DATABASE_URL.
+      - name: Cifrar y guardar en la rama "copias" (se guardan las 8 últimas)
+        shell: bash
+        env:
+          PASS: ${{ secrets.BACKUP_PASSWORD || secrets.DATABASE_URL }}
+        run: |
+          set -e
+          f="copia-$(date -u +%Y-%m-%d).tar.gz.enc"
+          tar -C /tmp/copia -czf - datos | openssl enc -aes-256-cbc -pbkdf2 -iter 300000 -salt -pass env:PASS -out "/tmp/$f"
+          rm -rf /tmp/copia
+          mkdir -p /tmp/rama && cd /tmp/rama
+          git init -q -b copias && git config user.name "github-actions" && git config user.email "actions@github.com"
+          git remote add origin "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git"
+          git fetch -q --depth 1 origin copias && git checkout -q FETCH_HEAD -- . || true
+          mv "/tmp/$f" .
+          # GitHub no admite archivos de más de 100 MB: si hace falta, se parte en trozos
+          if [ "$(stat -c %s "$f")" -gt 95000000 ]; then split -b 90m -d "$f" "$f.parte-"; rm -f "$f"; fi
+          ls -1 copia-* | sed 's/^\(copia-[0-9-]*\).*/\1/' | sort -u | head -n -8 | while read -r d; do rm -f "$d"*; done
+          printf '%s\n' "# Copias de seguridad cifradas de AMUEBLAPP" "" \
+            "Para abrir una (pídeselo a Claude o en un ordenador con openssl):" "" \
+            '    cat copia-AAAA-MM-DD.tar.gz.enc* | openssl enc -d -aes-256-cbc -pbkdf2 -iter 300000 -out copia.tar.gz' "" \
+            "La contraseña es la cadena de conexión de la base de datos (DATABASE_URL) con la que se hizo la copia." > LEEME.md
+          git add -A && git commit -qm "Copia $(date -u +%Y-%m-%d)"
+          git push -qf origin copias
+          echo "::notice title=Copias guardadas::$(ls -1 copia-* | tr '\n' ' ')"
+      # GitHub apaga las tareas programadas si el repositorio pasa 60 días sin cambios: una vez al mes se apunta la fecha
+      - name: Mantenimiento mensual
+        shell: bash
+        run: |
+          if [ "${{ github.event_name }}" != "workflow_dispatch" ] && [ "$(date -u +%-d)" -gt 7 ]; then echo "Este domingo no toca"; exit 0; fi
+          date -u +%Y-%m-%d > .github/ultimo-mantenimiento.txt
+          git config user.name "github-actions" && git config user.email "actions@github.com"
+          git add .github/ultimo-mantenimiento.txt
+          git commit -qm "Mantenimiento automático $(date -u +%Y-%m-%d)" && git push -q || echo "Sin cambios"
+      - name: Asegurar que las tareas programadas siguen activas
+        env: { GH_TOKEN: '${{ github.token }}' }
+        run: |
+          for w in prices.yml backup.yml; do gh api -X PUT "repos/${{ github.repository }}/actions/workflows/$w/enable" || true; done
