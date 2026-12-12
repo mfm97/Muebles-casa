@@ -31,7 +31,7 @@ jobs:
           VAPID_SUBJECT: ${{ vars.VAPID_SUBJECT || 'mailto:avisos@muebles.app' }}
           APP_URL: ${{ vars.APP_URL || 'https://mfm97.github.io/Muebles-casa/' }}
         run: |
-          if [ "${{ github.event.schedule }}" = "*/15 * * * *" ] || [ "${{ inputs.modo }}" = "pendientes" ] || [ "${{ github.event_name }}" = "push" ]; then
+          if [ "${{ github.event.schedule }}" = "*/15 * * * *" ] || [ "${{ inputs.modo }}" = "pendientes" ]; then
             python scripts/check_prices.py --pending
           else
             python scripts/check_prices.py

@@ -254,7 +254,7 @@ def process(conn, item):
              store_from_url(url), None if price is not None else "No se encontró el precio en la página", item["id"]))
         cur.execute("insert into price_history(item_id, price, regular_price, in_stock) values (%s,%s,%s,%s)",
                     (item["id"], price, data["regular"], data["in_stock"]))
-    return changes
+    return changes, price is not None
 
 
 PREF_COL = {"price_down": "price_down", "price_up": "price_up", "low_stock": "low_stock",
@@ -339,11 +339,15 @@ def main():
             time.sleep(3)  # sin prisas con la misma tienda
         last_host = host
         try:
-            changes = process(conn, item)
+            changes, got_price = process(conn, item)
             deliver(conn, item, changes)
             ok += 1
             st = by_store.setdefault(store_from_url(item["url"]), [0, 0, ""])
-            st[0] += 1
+            if got_price:
+                st[0] += 1
+            else:
+                st[1] += 1
+                st[2] = "sin precio en la página: " + item["url"][-60:]
             print(f"OK   {item['name'][:50]:50} {changes and [c[0] for c in changes] or ''}")
         except Exception as e:
             fail += 1
@@ -356,7 +360,7 @@ def main():
             print(f"FAIL {item['name'][:50]:50} {e}")
     print(f"Hecho: {ok} bien, {fail} con error")
     if items:
-        lines = [f"{k}: {v[0]} bien, {v[1]} mal {v[2]}" for k, v in sorted(by_store.items())]
+        lines = [f"{k}: {v[0]} con precio, {v[1]} sin precio. {v[2]}" for k, v in sorted(by_store.items())]
         print("::notice title=Resumen tiendas::" + "%0A".join(lines).replace("::", ":"))
 
 
