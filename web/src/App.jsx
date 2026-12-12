@@ -3,6 +3,7 @@ import * as db from './db'
 import { go, Icon } from './ui'
 import BulkAdd from './screens/BulkAdd'
 import Rewind from './screens/Rewind'
+import Tickets from './screens/Receipts'
 import Coupons from './screens/Coupons'
 import Login, { Onboarding } from './screens/Login'
 import Home from './screens/Home'
@@ -67,7 +68,7 @@ export default function App() {
     let t
     const later = () => { clearTimeout(t); t = setTimeout(reload, 400) }
     const ch = db.supabase.channel('casa')
-    for (const table of ['items', 'rooms', 'lists', 'notifications', 'spaces', 'coupons', 'activity'])
+    for (const table of ['items', 'rooms', 'lists', 'notifications', 'spaces', 'coupons', 'activity', 'receipts'])
       ch.on('postgres_changes', { event: '*', schema: 'public', table }, p => setData(d => {
         if (!d || !d[table]) return d
         let rows = d[table]
@@ -132,6 +133,7 @@ export default function App() {
     case 'cupones': screen = <Coupons {...props} />; tab = ''; break
     case 'varios': screen = <BulkAdd {...props} />; tab = ''; break
     case 'atras': screen = <Rewind {...props} />; tab = ''; break
+    case 'tickets': screen = <Tickets {...props} />; tab = 'gastos'; break
     case 'editar': screen = <ItemForm key={id} {...props} id={id} />; break
     case 'gastos': screen = <Spending {...props} />; break
     case 'plan': screen = <Planner {...props} />; tab = ''; break

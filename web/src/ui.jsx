@@ -33,6 +33,9 @@ const P = {
   tag: 'M20.6 13.4 13.4 20.6a2 2 0 0 1-2.8 0L2 12V2h10l8.6 8.6a2 2 0 0 1 0 2.8zM7 7h.01',
   copy: 'M20 9h-9a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h9a2 2 0 0 0 2-2v-9a2 2 0 0 0-2-2zM5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1',
   download: 'M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M7 10l5 5 5-5M12 15V3',
+  receipt: 'M5 2v20l2.5-1.5L10 22l2-1.5 2 1.5 2.5-1.5L19 22V2l-2.5 1.5L14 2l-2 1.5L10 2 7.5 3.5zM9 8h6M9 12h6M9 16h3',
+  gift: 'M20 12v10H4V12M2 7h20v5H2zM12 22V7M12 7H7.5a2.5 2.5 0 0 1 0-5C11 2 12 7 12 7zM12 7h4.5a2.5 2.5 0 0 0 0-5C13 2 12 7 12 7z',
+  shield: 'M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z',
 }
 export function Icon({ n, ...p }) {
   return <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" {...p}><path d={P[n]} /></svg>
@@ -73,7 +76,7 @@ export function ProductCard({ it, sub, noFit }) {
     <button className={'pcard' + (it.status !== 'pending' ? ' done' : '')} onClick={() => go('/item/' + it.id)}>
       <Photo src={it.image_url} alt={it.name} size={null} />
       <div className="tags">
-        {it.status === 'bought' && <span className="tag ink">Comprado</span>}
+        {it.status === 'bought' && <span className="tag ink">{it.gift ? 'Regalo' : 'Comprado'}</span>}
         {it.status === 'discarded' && <span className="tag">Descartado</span>}
         {it.status === 'pending' && disc > 1 && <span className="tag lime">−{Math.round(disc)} %</span>}
         {it.status === 'pending' && !(disc > 1) && ch != null && ch <= -1 && <span className="tag lime">▼ {Math.abs(ch).toFixed(0)} %</span>}
@@ -84,7 +87,7 @@ export function ProductCard({ it, sub, noFit }) {
       </div>
       <b>{it.name}</b>
       <div className="pr">
-        <span>{eur(price)}</span>
+        <span>{it.status === 'bought' && it.gift ? 'Regalo' : eur(price)}</span>
         {it.status === 'pending' && disc > 1 && <s>{eur(it.regular_price * (it.quantity || 1))}</s>}
         {it.quantity > 1 && <small>{it.quantity} uds.</small>}
       </div>

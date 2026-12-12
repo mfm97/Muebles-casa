@@ -215,3 +215,8 @@ button,a,label,input,select,textarea{touch-action:manipulation}
 :where(button,a){transition:transform .12s ease,opacity .12s ease}
 :where(.btn,.pcard,.room,.quick>*,.chips button,.seg button,.tabs a,.icon-btn,.add,.avatar):active:not(:disabled){transform:scale(.96)}
 :where(.row,.newsbar,a.card,button.card):active:not(:disabled){opacity:.6}
+.gift-big{display:inline-flex;align-items:center;gap:10px}.gift-big svg{width:.8em;height:.8em}
+.rcpt,.tk{display:flex;align-items:center;gap:8px;padding:0 14px}
+.rcpt-open{flex:1;display:flex;align-items:center;gap:12px;background:none;border:0;padding:10px 0;font:inherit;color:inherit;text-align:left}
+.icon-btn.sm{width:36px;height:36px;flex:none}
+.btn.disabled{opacity:.6;pointer-events:none}

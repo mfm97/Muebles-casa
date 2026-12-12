@@ -9,7 +9,7 @@ let VAPID_PUBLIC = import.meta.env.VITE_VAPID_PUBLIC_KEY
 export const DEMO = !URL_ || !KEY
 export const supabase = DEMO ? null : createClient(URL_, KEY)
 
-const TABLES = ['households', 'members', 'rooms', 'lists', 'items', 'notification_prefs', 'notifications', 'spaces', 'coupons', 'activity']
+const TABLES = ['households', 'members', 'rooms', 'lists', 'items', 'notification_prefs', 'notifications', 'spaces', 'coupons', 'activity', 'receipts']
 const uid = () => (crypto.randomUUID ? crypto.randomUUID() : Math.random().toString(36).slice(2) + Date.now())
 
 // ---------- Modo demo (localStorage) ----------
@@ -98,6 +98,7 @@ export async function loadAll(user) {
     if (t === 'notifications') q = q.order('created_at', { ascending: false }).limit(100)
     if (t === 'activity') q = q.order('updated_at', { ascending: false }).limit(150)
     const { data, error } = await q
+    if (error && ['receipts', 'activity', 'spaces', 'coupons'].includes(t)) { out[t] = []; return }  // extras: que no impidan abrir la app
     if (error) throw error
     out[t] = data
   }))
@@ -187,13 +188,13 @@ export async function uploadPhoto(file, householdId) {
   return supabase.storage.from('fotos').getPublicUrl(path).data.publicUrl
 }
 
-async function shrink(file, max = 1200) {
+async function shrink(file, max = 1200, q = 0.82) {
   const img = await createImageBitmap(file)
   const s = Math.min(1, max / Math.max(img.width, img.height))
   const c = document.createElement('canvas')
   c.width = Math.round(img.width * s); c.height = Math.round(img.height * s)
   c.getContext('2d').drawImage(img, 0, 0, c.width, c.height)
-  return await new Promise(res => c.toBlob(res, 'image/jpeg', 0.82))
+  return await new Promise(res => c.toBlob(res, 'image/jpeg', q))
 }
 
 // ---------- Notificaciones push ----------
@@ -312,4 +313,29 @@ export async function rewindTo(householdId, at) {
   const { data, error } = await supabase.rpc('rewind_to', { p_household: householdId, p_at: at })
   if (error) throw error
   return data
+}
+
+// ---------- Tickets y facturas (almacén privado) ----------
+export async function uploadReceipt(file, householdId) {
+  const isImg = file.type.startsWith('image/')
+  const blob = isImg ? await shrink(file, 2400, 0.86).catch(() => file) : file
+  const ext = isImg ? 'jpg' : (file.name.split('.').pop() || 'pdf').toLowerCase().slice(0, 5)
+  const mime = isImg ? 'image/jpeg' : file.type || 'application/pdf'
+  if (blob.size > 15 * 1024 * 1024) throw new Error('El archivo es demasiado grande (máx. 15 MB)')
+  if (DEMO) return { path: await new Promise(res => { const r = new FileReader(); r.onload = () => res(r.result); r.readAsDataURL(blob) }), mime, file_name: file.name }
+  const path = `${householdId}/${uid()}.${ext}`
+  const { error } = await supabase.storage.from('tickets').upload(path, blob, { contentType: mime })
+  if (error) throw error
+  return { path, mime, file_name: file.name }
+}
+export async function receiptUrl(path) {
+  if (DEMO) return path
+  const { data, error } = await supabase.storage.from('tickets').createSignedUrl(path, 3600)
+  if (error) throw error
+  return data.signedUrl
+}
+export async function receiptUrls(paths) {
+  if (DEMO || !paths.length) return Object.fromEntries(paths.map(p => [p, p]))
+  const { data } = await supabase.storage.from('tickets').createSignedUrls(paths, 3600)
+  return Object.fromEntries((data || []).filter(x => x.signedUrl).map(x => [x.path, x.signedUrl]))
 }

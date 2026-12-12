@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import * as db from '../db'
 import { Header, Photo, back, go, Icon, Chips } from '../ui'
+import { addReceipts, PickFiles } from './Receipts'
 import { storeFromUrl, nameFromUrl, eur, fit, dimsText } from '../util'
 
 const firstUrl = v => (v || '').match(/https?:\/\/[^\s"'<>]+/)?.[0] || null
@@ -11,7 +12,7 @@ export default function ItemForm({ data, api, household, id, params }) {
     name: '', url: '', room_id: params.get('room') || sessionStorage.getItem('ultimaEstancia') || '', list_id: params.get('list') || '',
     noted_price: '', quantity: 1, priority: 2, option_group: '', target_price: '', notes: '', image_url: '', store: null,
     width: '', depth: '', height: '', space_id: params.get('space') || '',
-    bought: params.get('comprado') === '1', bought_price: '', bought_at: new Date().toISOString().slice(0, 10),
+    bought: params.get('comprado') === '1', gift: false, files: [], bought_price: '', bought_at: new Date().toISOString().slice(0, 10),
   })
   const [f, setF] = useState(() => it ? { ...it, noted_price: it.noted_price ?? it.current_price ?? '' } : blank())
   const [busy, setBusy] = useState(false)
@@ -98,13 +99,14 @@ export default function ItemForm({ data, api, household, id, params }) {
       width: num(f.width), depth: num(f.depth), height: num(f.height), space_id: f.space_id || null,
       variant: f.variant || null,
     }
-    if (!it && f.bought) Object.assign(row, { status: 'bought', bought_price: num(f.bought_price) ?? num(f.noted_price), bought_at: f.bought_at || null })
+    if (!it && f.bought) Object.assign(row, { status: 'bought', gift: !!f.gift, bought_price: f.gift ? 0 : num(f.bought_price) ?? num(f.noted_price), bought_at: f.bought_at || null })
     if (url && (!it || it.url !== url)) Object.assign(row, { fetch_requested: true, last_error: null, current_price: f.current_price_preview ?? null, regular_price: null })
     if (!url) Object.assign(row, { current_price: null, regular_price: null, fetch_requested: false })
     if (f.room_id) sessionStorage.setItem('ultimaEstancia', f.room_id)
     try {
       if (it) { await api.save('items', id, row); back(); return }
       const r = await api.add('items', { ...row, created_by: db.DEMO ? undefined : api.user.id })
+      if (f.bought && f.files?.length) await addReceipts(f.files, { api, household, itemId: r.id }).catch(e => alert('Se ha guardado, pero el ticket no se pudo subir: ' + e.message))
       if (another) {
         setSaved(n => n + 1); nameTouched.current = false; lastRead.current = null
         setF(p => ({ ...blank(), room_id: p.room_id, list_id: p.list_id, option_group: p.option_group, bought: p.bought })); setReadMsg(null); setBusy(false)
@@ -161,10 +163,15 @@ export default function ItemForm({ data, api, household, id, params }) {
         <label>Nombre para identificarlo<input value={f.name} onChange={e => { nameTouched.current = true; set('name', e.target.value) }} placeholder="Ej. Sofá gris del salón" required={!f.url} /></label>
         <div className="lbl">Estancia<Chips value={f.room_id || ''} onChange={v => setF(p => ({ ...p, room_id: v, space_id: '' }))} options={[['', 'Sin estancia'], ...rooms.map(r => [r.id, r.name])]} /></div>
         {f.bought && !it && (
+          <>
+          <label className="check"><input type="checkbox" checked={!!f.gift} onChange={e => set('gift', e.target.checked)} /> Es un regalo (no hemos pagado nada)</label>
           <div className="two">
-            <label>Pagado en total (€)<input type="number" inputMode="decimal" step="0.01" value={f.bought_price} onChange={e => set('bought_price', e.target.value)} placeholder={f.noted_price !== '' ? String(f.noted_price) : ''} required={f.noted_price === ''} /></label>
-            <label>Fecha de compra<input type="date" value={f.bought_at} onChange={e => set('bought_at', e.target.value)} /></label>
+            {!f.gift && <label>Pagado en total (€)<input type="number" inputMode="decimal" step="0.01" value={f.bought_price} onChange={e => set('bought_price', e.target.value)} placeholder={f.noted_price !== '' ? String(f.noted_price) : ''} required={f.noted_price === ''} /></label>}
+            <label>Fecha {f.gift ? 'del regalo' : 'de compra'}<input type="date" value={f.bought_at} onChange={e => set('bought_at', e.target.value)} /></label>
           </div>
+          {!f.gift && <div className="actions"><PickFiles label={f.files.length ? 'Añadir otro ticket' : 'Adjuntar ticket o factura'} onPick={fs => set('files', [...f.files, ...fs])} />
+            {f.files.map((x, k) => <span key={k} className="tag">{x.name.length > 22 ? x.name.slice(0, 20) + '…' : x.name}</span>)}</div>}
+          </>
         )}
         {spaces.length > 0 && <div className="lbl">¿Para qué hueco?<Chips value={f.space_id || ''} onChange={v => set('space_id', v)} options={[['', 'Ninguno'], ...spaces.map(sp => [sp.id, sp.name + (dimsText(sp) ? ' · ' + dimsText(sp) : '')])]} /></div>}
         {(spaces.length > 0 || more) && (

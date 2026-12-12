@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import * as db from '../db'
 import { Header, Photo, Sheet, go, Empty, back, Icon, ProductCard, Chips } from '../ui'
+import { ItemReceipts, addReceipts, PickFiles } from './Receipts'
 import { eur, unitPrice, linePrice, changePct, discountPct, fmtDate, ago, fit, dimsText } from '../util'
 
 function Chart({ points }) {
@@ -25,7 +26,7 @@ function Chart({ points }) {
   )
 }
 
-export default function ItemDetail({ data, api, id }) {
+export default function ItemDetail({ data, api, id, household }) {
   const it = data.items.find(i => i.id === id)
   const [hist, setHist] = useState([])
   const [buying, setBuying] = useState(false)
@@ -49,9 +50,9 @@ export default function ItemDetail({ data, api, id }) {
 
       {it.status === 'bought' ? (
         <section className="card">
-          <p className="eyebrow">Comprado {it.bought_at ? 'el ' + fmtDate(it.bought_at) : ''}</p>
-          <div className="price-big">{eur(it.bought_price)}</div>
-          {linePrice(it) != null && it.bought_price != null && Math.abs(linePrice(it) - it.bought_price) > 1 && (
+          <p className="eyebrow">{it.gift ? 'Regalo' : 'Comprado'} {it.bought_at ? 'el ' + fmtDate(it.bought_at) : ''}</p>
+          <div className="price-big">{it.gift ? <span className="gift-big"><Icon n="gift" />Regalo</span> : eur(it.bought_price)}</div>
+          {!it.gift && linePrice(it) != null && it.bought_price != null && Math.abs(linePrice(it) - it.bought_price) > 1 && (
             <p className="tiny">Precio actual en la tienda: {eur(linePrice(it))}. {it.bought_price < linePrice(it) ? 'Lo comprasteis más barato.' : 'Ahora está más barato.'}</p>
           )}
         </section>
@@ -102,6 +103,7 @@ export default function ItemDetail({ data, api, id }) {
         <div className="sec"><h3>Otras opciones</h3><span className="muted tiny">{it.option_group}</span></div>
         <div className="rail">{alts.map(a => <ProductCard key={a.id} it={a} sub={a.store} />)}</div>
       </>)}
+      {it.status === 'bought' && <ItemReceipts it={it} data={data} api={api} household={household} />}
       {it.notes && <section className="card"><p className="eyebrow">Notas</p><p className="pre">{it.notes}</p></section>}
 
       <div className="actions" style={{ marginTop: 20 }}>
@@ -116,8 +118,9 @@ export default function ItemDetail({ data, api, id }) {
         {it.status === 'pending' && <button className="btn lime" onClick={() => setBuying(true)}><Icon n="check" />Comprado</button>}
       </div>
 
-      {buying && <BuySheet it={it} data={data} alts={alts} onClose={() => setBuying(false)} onSave={async (v, discardAlts) => {
+      {buying && <BuySheet it={it} data={data} alts={alts} onClose={() => setBuying(false)} onSave={async (v, discardAlts, files) => {
         await api.save('items', id, { status: 'bought', ...v })
+        if (files.length) await addReceipts(files, { api, household, itemId: id }).catch(e => alert('La compra se ha guardado, pero el ticket no se pudo subir: ' + e.message))
         if (discardAlts) for (const a of alts.filter(a => a.status === 'pending')) await api.save('items', a.id, { status: 'discarded' })
         setBuying(false)
       }} />}
@@ -131,15 +134,22 @@ function BuySheet({ it, data, alts, onClose, onSave }) {
   const [date, setDate] = useState(it.bought_at || new Date().toISOString().slice(0, 10))
   const [room, setRoom] = useState(it.room_id || '')
   const [discard, setDiscard] = useState(true)
+  const [gift, setGift] = useState(!!it.gift)
+  const [files, setFiles] = useState([])
+  const [busy, setBusy] = useState(false)
   const pendingAlts = alts.filter(a => a.status === 'pending')
   return (
     <Sheet open onClose={onClose} title="¡Comprado!">
       <div className="form">
-        <label>¿Cuánto habéis pagado en total?<input type="number" inputMode="decimal" step="0.01" value={price} onChange={e => setPrice(e.target.value)} autoFocus /></label>
+        <label className="check"><input type="checkbox" checked={gift} onChange={e => setGift(e.target.checked)} /> Es un regalo (no hemos pagado nada)</label>
+        {!gift && <label>¿Cuánto habéis pagado en total?<input type="number" inputMode="decimal" step="0.01" value={price} onChange={e => setPrice(e.target.value)} autoFocus /></label>}
         <label>Fecha<input type="date" value={date} onChange={e => setDate(e.target.value)} /></label>
         <div className="lbl">¿Dónde va?<Chips value={room} onChange={setRoom} options={[...data.rooms].sort((a, b) => a.position - b.position).map(r => [r.id, r.name])} /></div>
         {pendingAlts.length > 0 && <label className="check"><input type="checkbox" checked={discard} onChange={e => setDiscard(e.target.checked)} /> Descartar las otras {pendingAlts.length} opciones de «{it.option_group}»</label>}
-        <button className="btn primary big" disabled={price === ''} onClick={() => onSave({ bought_price: Number(price), bought_at: date, room_id: room || null }, discard)}>Guardar compra</button>
+        {!gift && <div className="lbl">Ticket o factura <small style={{ fontWeight: 400 }}>Opcional. Foto o PDF; también podéis añadirlo luego.</small>
+          <div className="actions" style={{ marginTop: 6 }}><PickFiles label={files.length ? 'Añadir otro' : 'Hacer foto o elegir archivo'} onPick={fs => setFiles(f => [...f, ...fs])} />
+            {files.map((f, k) => <span key={k} className="tag">{f.name.length > 22 ? f.name.slice(0, 20) + '…' : f.name}</span>)}</div></div>}
+        <button className="btn primary big" disabled={busy || (!gift && price === '')} onClick={async () => { setBusy(true); try { await onSave({ bought_price: gift ? 0 : Number(price), gift, bought_at: date, room_id: room || null }, discard, files) } finally { setBusy(false) } }}>{busy ? 'Guardando…' : 'Guardar compra'}</button>
       </div>
     </Sheet>
   )

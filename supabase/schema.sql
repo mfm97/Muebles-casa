@@ -1,4 +1,4 @@
--- Esquema de la app de muebles. Idempotente: se puede ejecutar varias veces. (v8)
+-- Esquema de la app de muebles. Idempotente: se puede ejecutar varias veces. (v9)
 
 create extension if not exists pgcrypto;
 
@@ -376,11 +376,11 @@ begin
     t := coalesce(new.name, old.name); img := coalesce(new.image_url, old.image_url);
     if tg_op = 'INSERT' then
       k := case when new.status = 'bought' then 'bought' else 'added' end;
-      d := case when new.status = 'bought' then 'por ' || coalesce(new.bought_price::text || ' €', '?') else null end;
+      d := case when new.status = 'bought' then case when new.gift then '(regalo)' else 'por ' || coalesce(new.bought_price::text || ' €', '?') end else null end;
     elsif tg_op = 'DELETE' then k := 'deleted'; iid := null;
     elsif new.status is distinct from old.status then
       k := case new.status when 'bought' then 'bought' when 'discarded' then 'discarded' else 'restored' end;
-      d := case when new.status = 'bought' then 'por ' || coalesce(new.bought_price::text || ' €', '?') end;
+      d := case when new.status = 'bought' then case when new.gift then '(regalo)' else 'por ' || coalesce(new.bought_price::text || ' €', '?') end end;
     elsif (new.name, new.url, new.noted_price, new.room_id, new.list_id, new.quantity, new.option_group, new.target_price, new.notes, new.image_url, new.width, new.depth, new.height, new.space_id, new.bought_price)
           is distinct from (old.name, old.url, old.noted_price, old.room_id, old.list_id, old.quantity, old.option_group, old.target_price, old.notes, old.image_url, old.width, old.depth, old.height, old.space_id, old.bought_price) then
       k := 'edited';
@@ -510,7 +510,7 @@ declare
   c record; cols text; ok boolean; n int := 0;
   skip text[] := array['id','household_id','created_at','updated_at','current_price','regular_price','in_stock','stock_text',
                        'last_checked','last_error','fetch_requested','invite_code','created_by'];
-  ord text[] := array['households','rooms','lists','spaces','items','coupons'];
+  ord text[] := array['households','rooms','lists','spaces','items','coupons','receipts'];
 begin
   if not public.is_member(p_household) then raise exception 'No perteneces a esta casa'; end if;
   perform set_config('app.rewinding', 'on', true);
@@ -545,3 +545,42 @@ revoke execute on function public.rewind_to(uuid, timestamptz) from public, anon
 grant execute on function public.rewind_to(uuid, timestamptz) to authenticated;
 revoke execute on function public.rewind_preview(uuid, timestamptz) from public, anon;
 grant execute on function public.rewind_preview(uuid, timestamptz) to authenticated;
+
+-- ── Regalos y tickets/facturas de las compras ──
+alter table public.items add column if not exists gift boolean not null default false;
+alter table public.items add column if not exists warranty_until date;   -- si no se pone, se calculan 3 años desde la compra
+
+create table if not exists public.receipts (
+  id uuid primary key default gen_random_uuid(),
+  household_id uuid not null references public.households(id) on delete cascade,
+  item_id uuid references public.items(id) on delete set null,   -- si se borra el mueble, el ticket se conserva
+  path text not null,              -- ruta en el almacén privado "tickets"
+  file_name text,
+  mime text,
+  kind text not null default 'ticket',   -- ticket, factura, garantia, otro
+  created_by uuid references auth.users(id) default auth.uid(),
+  created_at timestamptz not null default now()
+);
+create index if not exists receipts_item_idx on public.receipts(item_id);
+alter table public.receipts enable row level security;
+drop policy if exists receipts_all on public.receipts;
+create policy receipts_all on public.receipts for all using (public.is_member(household_id)) with check (public.is_member(household_id));
+drop trigger if exists receipts_changes on public.receipts;
+create trigger receipts_changes after insert or update or delete on public.receipts for each row execute function public.track_change();
+do $$ begin
+  if exists (select 1 from pg_publication where pubname = 'supabase_realtime')
+     and not exists (select 1 from pg_publication_tables where pubname = 'supabase_realtime' and schemaname = 'public' and tablename = 'receipts') then
+    alter publication supabase_realtime add table public.receipts;
+  end if;
+end $$;
+
+-- Almacén PRIVADO: los tickets llevan datos personales. Carpeta = id de la casa; solo sus miembros pueden ver o subir.
+-- Los archivos no se borran al quitar un ticket, para que "Volver atrás" pueda recuperarlo.
+insert into storage.buckets (id, name, public, file_size_limit) values ('tickets', 'tickets', false, 15728640)
+  on conflict (id) do update set public = false;
+drop policy if exists tickets_sel on storage.objects;
+create policy tickets_sel on storage.objects for select to authenticated
+  using (bucket_id = 'tickets' and public.is_member(((storage.foldername(name))[1])::uuid));
+drop policy if exists tickets_ins on storage.objects;
+create policy tickets_ins on storage.objects for insert to authenticated
+  with check (bucket_id = 'tickets' and public.is_member(((storage.foldername(name))[1])::uuid));

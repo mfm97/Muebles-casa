@@ -103,3 +103,11 @@ export async function pool(list, n, fn) {
   let i = 0
   await Promise.all(Array.from({ length: Math.min(n, list.length) }, async () => { while (i < list.length) { const k = i++; await fn(list[k], k) } }))
 }
+
+// Garantía: la que pongáis o, si no, 3 años desde la compra (lo que marca la ley en España)
+export function warrantyEnd(it) {
+  if (it.warranty_until) return it.warranty_until
+  if (!it.bought_at) return null
+  const d = new Date(it.bought_at); d.setFullYear(d.getFullYear() + 3); return d.toISOString().slice(0, 10)
+}
+export const paidText = (it, eur) => it.gift ? 'Regalo' : eur(paid(it))
