@@ -17,7 +17,7 @@ export default function Spending({ data, household }) {
         <p className="eyebrow">Total gastado en la casa</p>
         <p className="display">{eur(total)}</p>
         <div className="hero-sub">
-          <div><span>Compras</span><b>{bought.length}</b></div>
+          <div><span>Compras</span><b>{bought.filter(i => !i.gift).length}</b></div>
           {bought.some(i => i.gift) && <div><span>Regalos</span><b>{bought.filter(i => i.gift).length}</b></div>}
           {household.budget && <div><span>Del presupuesto</span><b>{Math.round(total / household.budget * 100)} %</b></div>}
         </div>
