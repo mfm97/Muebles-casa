@@ -1,6 +1,6 @@
 """Revisa los precios de los muebles y envía avisos.
 
-Uso:
+Uso (se ejecuta solo desde GitHub Actions):
   python scripts/check_prices.py            # revisa todos los muebles pendientes
   python scripts/check_prices.py --pending  # solo los recién añadidos o pedidos a mano
 
