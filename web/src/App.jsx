@@ -63,6 +63,7 @@ export default function App() {
       async add(table, row) { const r = await db.insert(table, { household_id: household?.id, ...row }); patchLocal(table, r); return r },
       async save(table, id, patch) { patchLocal(table, { id, ...patch }); const r = await db.update(table, id, patch); if (r) patchLocal(table, r); return r },
       async del(table, id) { setData(d => ({ ...d, [table]: d[table].filter(x => x.id !== id) })); await db.remove(table, id) },
+      async delMany(table, ids) { const set = new Set(ids); setData(d => ({ ...d, [table]: d[table].filter(x => !set.has(x.id)) })); await db.removeMany(table, ids) },
       async savePrefs(patch) { const row = { user_id: user.id, ...(data?.notification_prefs.find(p => p.user_id === user.id) || {}), ...patch }; patchLocal('notification_prefs', row, 'user_id'); await db.upsert('notification_prefs', row) },
       async saveHousehold(patch) { patchLocal('households', { id: household.id, ...patch }); await db.update('households', household.id, patch) },
     }

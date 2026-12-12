@@ -64,3 +64,42 @@ export const dimsText = o => {
   if (v.every(x => x == null)) return null
   return v.map(x => x ?? '–').join(' × ') + ' cm'
 }
+
+// Duplicados: mismo enlace (sin parámetros de seguimiento) o, sin enlace, mismo nombre en la misma estancia.
+const normUrl = u => { try { const x = new URL(u); const id = x.searchParams.get('id_c'); return x.hostname.replace('www.', '') + x.pathname.replace(/\/$/, '') + (id ? '?id_c=' + id : '') } catch { return u } }
+export const itemKey = i => i.url ? 'u:' + normUrl(i.url) : 'n:' + (i.room_id || '') + ':' + (i.name || '').trim().toLowerCase()
+const score = i => (i.status === 'bought' ? 1000 : 0) + (i.status === 'pending' ? 10 : 0) + ['image_url', 'current_price', 'width', 'notes', 'target_price', 'list_id', 'space_id'].filter(k => i[k] != null && i[k] !== '').length
+export function findDuplicates(items) {
+  const groups = {}
+  for (const i of items) (groups[itemKey(i)] ||= []).push(i)
+  const out = []
+  for (const g of Object.values(groups)) {
+    if (g.length < 2) continue
+    g.sort((a, b) => score(b) - score(a) || (a.created_at || '').localeCompare(b.created_at || ''))
+    const keep = g[0], remove = g.slice(1)
+    // Lo que tenga el duplicado y le falte al que se queda (medidas, foto, notas…) se conserva
+    const patch = {}
+    for (const k of ['image_url', 'current_price', 'regular_price', 'width', 'depth', 'height', 'variant', 'notes', 'target_price', 'list_id', 'space_id', 'option_group', 'noted_price'])
+      if ((keep[k] == null || keep[k] === '') && remove.some(r => r[k] != null && r[k] !== '')) patch[k] = remove.find(r => r[k] != null && r[k] !== '')[k]
+    out.push({ keep, remove, patch })
+  }
+  return out
+}
+
+// Convierte lo leído de la tienda en cambios para un mueble. Con onlyMissing no pisa lo que ya tiene.
+export function previewPatch(it, r, onlyMissing = false) {
+  const p = {}
+  const set = (k, v) => { if (v == null || v === '') return; if (onlyMissing && it[k] != null && it[k] !== '') return; p[k] = v }
+  set('image_url', r.image)
+  if (r.price != null) { if (!onlyMissing) p.current_price = r.price; else set('current_price', r.price) }
+  if (r.price != null && it.noted_price == null) p.noted_price = r.price
+  if (r.dims) for (const k of ['width', 'depth', 'height']) set(k, r.dims[k])
+  set('variant', r.variant?.label)
+  return p
+}
+
+// Ejecuta tareas de pocas en pocas para no saturar
+export async function pool(list, n, fn) {
+  let i = 0
+  await Promise.all(Array.from({ length: Math.min(n, list.length) }, async () => { while (i < list.length) { const k = i++; await fn(list[k], k) } }))
+}

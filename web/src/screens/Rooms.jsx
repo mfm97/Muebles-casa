@@ -33,7 +33,7 @@ export function Rooms({ data, api }) {
   )
 }
 
-export function RoomSheet({ open, onClose, onSave, room, onDelete }) {
+export function RoomSheet({ open, onClose, onSave, room, onDelete, onDeleteAll }) {
   const [name, setName] = useState(room?.name || '')
   const [budget, setBudget] = useState(room?.budget ?? '')
   return (
@@ -42,7 +42,8 @@ export function RoomSheet({ open, onClose, onSave, room, onDelete }) {
         <label>Nombre<input value={name} onChange={e => setName(e.target.value)} placeholder="Ej. Habitación del bebé" autoFocus /></label>
         <label>Presupuesto para esta estancia (opcional)<input type="number" inputMode="decimal" value={budget} onChange={e => setBudget(e.target.value)} placeholder="€" /></label>
         <button className="btn primary big" disabled={!name.trim()} onClick={() => onSave({ name: name.trim(), budget: budget === '' ? null : Number(budget) })}>Guardar</button>
-        {onDelete && <button className="btn danger" onClick={onDelete}>Eliminar estancia</button>}
+        {onDelete && <button className="btn danger" onClick={onDelete}>Eliminar estancia (los muebles se conservan)</button>}
+        {onDeleteAll && <button className="btn danger" onClick={onDeleteAll}>Eliminar estancia y todos sus muebles</button>}
       </div>
     </Sheet>
   )
@@ -110,7 +111,11 @@ export function RoomDetail({ data, api, id }) {
         : <Empty title="Nada por aquí">Pulsa + para añadir un mueble a esta estancia.</Empty>}
       {edit && <RoomSheet open room={room} onClose={() => setEdit(false)}
         onSave={async v => { await api.save('rooms', id, v); setEdit(false) }}
-        onDelete={async () => { if (confirm('¿Eliminar la estancia? Los muebles se quedan sin estancia.')) { await api.del('rooms', id); go('/estancias') } }} />}
+        onDelete={async () => { if (confirm('¿Eliminar la estancia? Los muebles se quedan sin estancia.')) { await api.del('rooms', id); go('/estancias') } }}
+        onDeleteAll={all.length > 0 && (async () => {
+          if (!confirm(`¿Eliminar la estancia «${room.name}» y sus ${all.length} muebles? No se puede deshacer.`)) return
+          await api.delMany('items', all.map(i => i.id)); await api.del('rooms', id); go('/estancias')
+        })} />}
       {space && <SpaceSheet space={space} onClose={() => setSpace(null)}
         onSave={async v => { space.id ? await api.save('spaces', space.id, v) : await api.add('spaces', { ...v, room_id: id }); setSpace(null) }}
         onDelete={space.id && (async () => { if (confirm('¿Eliminar este hueco?')) { await api.del('spaces', space.id); setSpace(null) } })} />}

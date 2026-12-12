@@ -253,3 +253,12 @@ export async function previewUrl(url) {
 function cleanName(n) {
   return n.replace(/&amp;/g, '&').replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/\s*[|\-–]\s*(SKLUM|Sklum|Decowood|Homary|PcComponentes|Kave Home|IKEA|Themasie|Create)[^|]*$/i, '').trim()
 }
+
+export async function removeMany(table, ids) {
+  if (!ids.length) return
+  if (DEMO) { const d = demoInit(); d[table] = (d[table] || []).filter(x => !ids.includes(x.id)); demoSave(d); return }
+  for (let i = 0; i < ids.length; i += 100) {
+    const { error } = await supabase.from(table).delete().in('id', ids.slice(i, i + 100))
+    if (error) throw error
+  }
+}

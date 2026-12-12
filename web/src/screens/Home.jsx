@@ -1,5 +1,5 @@
 import { Header, go, Empty, Icon, ProductCard, Collage, Meter } from '../ui'
-import { eur, paid, linePrice, pendingPlan, changePct, discountPct, ago } from '../util'
+import { eur, paid, linePrice, pendingPlan, changePct, discountPct, ago, findDuplicates } from '../util'
 import { describe } from './Alerts'
 
 const SHADES = ['var(--lime)', '#9fbf3a', '#6e8a24', '#c9c4b8', '#a39d90', '#7d776b', '#5a554b', '#e8e2d0', '#d0c8b0']
@@ -74,6 +74,13 @@ export default function Home({ data, household, user }) {
             <Icon n="back" style={{ transform: 'rotate(180deg)', width: 18 }} />
           </button>
         )}
+
+        {(() => { const n = findDuplicates(data.items).reduce((k, g) => k + g.remove.length, 0); return n > 0 && (
+          <button className="newsbar" onClick={() => go('/ajustes')}>
+            <span className="avatar sm"><Icon n="copy" style={{ width: 16 }} /></span>
+            <span><b>{n} {n === 1 ? 'mueble repetido' : 'muebles repetidos'}</b><small>Tócalo para quitarlos sin perder datos</small></span>
+            <Icon n="back" style={{ transform: 'rotate(180deg)', width: 18 }} />
+          </button>) })()}
 
         <div className="sec"><h3>Estancias</h3><a href="#/estancias">Ver todas</a></div>
         <div className="rgrid">

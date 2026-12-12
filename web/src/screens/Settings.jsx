@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import * as db from '../db'
 import { Header, Toggle, go, Icon } from '../ui'
 import seed from '../seed.json'
-import { storeFromUrl } from '../util'
+import { storeFromUrl, itemKey, findDuplicates, previewPatch, pool } from '../util'
 
 const DEF = { partner_activity: true, price_down: true, price_up: false, discount: true, target_reached: true, low_stock: true, back_in_stock: true, min_change_pct: 0 }
 
@@ -22,18 +22,73 @@ export default function Settings({ data, api, user, household }) {
     try { on ? await db.enablePush(user) : await db.disablePush(); setPush(on); if (on) setPushMsg('✅ Avisos activados en este dispositivo') }
     catch (e) { setPushMsg(e.message) } finally { setBusy(false) }
   }
+  const dups = findDuplicates(data.items)
+  const dupCount = dups.reduce((n, g) => n + g.remove.length, 0)
+  const [prog, setProg] = useState(null)
+
   async function importSeed() {
-    if (!confirm(`Se añadirán ${seed.length} muebles de vuestra lista original. ¿Seguimos?`)) return
+    const keys = new Map(data.items.map(i => [itemKey(i), i]))
+    const rooms = Object.fromEntries(data.rooms.map(r => [r.name, r.id]))
+    const isOld = s => keys.get(itemKey({ url: s.url, name: s.name, room_id: rooms[s.room] || '' }))
+    const nuevos = seed.filter(s => !isOld(s)).length
+    if (!confirm(nuevos ? `Se añadirán ${nuevos} muebles de vuestra lista original${nuevos < seed.length ? ` (los otros ${seed.length - nuevos} ya están y no se duplican)` : ''}. ¿Seguimos?` : 'Ya tenéis toda la lista original. Solo se completarán los datos que falten. ¿Seguimos?')) return
     setBusy(true)
     try {
-      const rooms = Object.fromEntries(data.rooms.map(r => [r.name, r.id]))
       for (const s of seed) {
+        const old = isOld(s)
+        if (old) {
+          const patch = {}
+          for (const k of ['noted_price', 'option_group', 'notes']) if (old[k] == null && s[k] != null) patch[k] = s[k]
+          if (Object.keys(patch).length) await api.save('items', old.id, patch)
+          continue
+        }
         if (!rooms[s.room]) { const r = await api.add('rooms', { name: s.room, icon: '🏠', position: Object.keys(rooms).length + 1 }); rooms[s.room] = r.id }
-        await api.add('items', { name: s.name, url: s.url, store: s.url ? storeFromUrl(s.url) : (s.name.includes('IKEA') ? 'IKEA' : null), noted_price: s.noted_price, option_group: s.option_group, notes: s.notes, room_id: rooms[s.room], fetch_requested: !!s.url, quantity: 1, priority: 2, status: 'pending' })
+        const it = await api.add('items', { name: s.name, url: s.url, store: s.url ? storeFromUrl(s.url) : (s.name.includes('IKEA') ? 'IKEA' : null), noted_price: s.noted_price, option_group: s.option_group, notes: s.notes, room_id: rooms[s.room], fetch_requested: !!s.url, quantity: 1, priority: 2, status: 'pending' })
+        keys.set(itemKey(it), it)
       }
-      alert('¡Lista importada! Los precios y fotos de las tiendas se irán completando solos en unos minutos.')
+      alert(nuevos ? '¡Lista importada! Los precios y fotos se irán completando solos. Para las medidas usa "Actualizar medidas y fotos".' : 'Hecho. No se ha duplicado nada.')
       go('/')
     } catch (e) { alert('Error al importar: ' + e.message) } finally { setBusy(false) }
+  }
+
+  async function removeDups() {
+    if (!confirm(`Hay ${dupCount} muebles repetidos. Nos quedamos con el más completo de cada uno (el comprado si lo hay) y le pasamos lo que tuvieran los otros, como medidas o fotos. ¿Seguimos?`)) return
+    setBusy(true)
+    try {
+      for (const g of dups) if (Object.keys(g.patch).length) await api.save('items', g.keep.id, g.patch)
+      await api.delMany('items', dups.flatMap(g => g.remove.map(r => r.id)))
+      alert(`Listo: ${dupCount} repetidos eliminados.`)
+    } catch (e) { alert('Error: ' + e.message) } finally { setBusy(false) }
+  }
+
+  async function refreshAll() {
+    const todo = data.items.filter(i => i.url && i.status !== 'discarded' && (i.width == null || !i.image_url || (i.current_price == null && i.status !== 'bought')))
+    if (!todo.length) return alert('Todos los muebles con enlace ya tienen medidas, foto y precio.')
+    if (!confirm(`Vamos a leer de nuevo ${todo.length} enlaces para completar medidas, fotos y precios que falten. No se pisa nada de lo que ya tenéis. Tarda un par de minutos. ¿Seguimos?`)) return
+    setBusy(true); let done = 0, got = 0; setProg(`0 / ${todo.length}`)
+    try {
+      await pool(todo, 4, async it => {
+        const r = await db.previewUrl(it.url).catch(() => ({}))
+        const patch = previewPatch(it, r, true)
+        if (Object.keys(patch).length) { got++; await api.save('items', it.id, patch).catch(() => {}) }
+        setProg(`${++done} / ${todo.length}`)
+      })
+      alert(`Listo: ${got} de ${todo.length} muebles actualizados. Los de tiendas que bloquean la lectura hay que completarlos a mano.`)
+    } finally { setBusy(false); setProg(null) }
+  }
+
+  async function resetAll() {
+    const n = data.items.length
+    const word = prompt(`Esto borra los ${n} muebles, los huecos con medidas y los códigos de descuento de la casa, para los dos. Las estancias se quedan (vacías). No se puede deshacer.\n\nEscribe BORRAR para confirmar.`)
+    if (word?.trim().toUpperCase() !== 'BORRAR') return
+    setBusy(true)
+    try {
+      await api.delMany('items', data.items.map(i => i.id))
+      await api.delMany('spaces', data.spaces.map(i => i.id))
+      await api.delMany('coupons', data.coupons.map(i => i.id))
+      if (confirm('Hecho. ¿Borramos también las estancias para crearlas de nuevo?')) await api.delMany('rooms', data.rooms.map(i => i.id))
+      go('/')
+    } catch (e) { alert('Error: ' + e.message) } finally { setBusy(false) }
   }
   const share = () => {
     const text = `Únete a "${household.name}" en nuestra app de muebles: ${location.origin + location.pathname} — crea tu cuenta y usa el código ${household.invite_code}`
@@ -82,6 +137,15 @@ export default function Settings({ data, api, user, household }) {
         <button className="row" onClick={() => go('/cupones')}><span className="row-i"><Icon n="tag" /></span><div className="row-m"><b>Códigos de descuento</b></div></button>
         <button className="row" onClick={() => go('/varios')}><span className="row-i"><Icon n="layers" /></span><div className="row-m"><b>Añadir varios o importar una lista</b><small>Pega enlaces o una lista de texto con estancias y precios</small></div></button>
         <button className="row" disabled={busy} onClick={importSeed}><span className="row-i"><Icon n="download" /></span><div className="row-m"><b>Importar nuestra lista original</b><small>{seed.length} muebles de vuestra lista de 12/12/2026</small></div></button>
+      </section>
+
+      <section className="card">
+        <h2>Ordenar la casa</h2>
+        <button className="row" disabled={busy || !dupCount} onClick={removeDups}><span className="row-i"><Icon n="copy" /></span><div className="row-m"><b>Quitar repetidos{dupCount ? ` (${dupCount})` : ''}</b><small>{dupCount ? 'Se queda el más completo de cada uno, sin perder medidas ni fotos' : 'No hay muebles repetidos'}</small></div></button>
+        <button className="row" disabled={busy} onClick={refreshAll}><span className="row-i"><Icon n="ruler" /></span><div className="row-m"><b>Actualizar medidas y fotos</b><small>{prog ? 'Leyendo… ' + prog : 'Vuelve a leer los enlaces y rellena lo que falte'}</small></div></button>
+        <button className="row danger" disabled={busy} onClick={resetAll}><span className="row-i"><Icon n="trash" /></span><div className="row-m"><b>Empezar de cero</b><small>Borra todos los muebles de la casa</small></div></button>
+      </section>
+      <section className="card">
         <button className="row" onClick={() => db.auth.signOut().then(() => location.reload())}><span className="row-i"><Icon n="out" /></span><div className="row-m"><b>Cerrar sesión</b><small>{db.DEMO ? 'Modo prueba' : user.email}</small></div></button>
       </section>
       <p className="muted center tiny">Para instalarla: en iPhone, Safari → Compartir → "Añadir a pantalla de inicio". En Android, Chrome → menú ⋮ → "Instalar app".</p>
