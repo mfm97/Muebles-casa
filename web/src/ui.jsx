@@ -29,6 +29,9 @@ const P = {
   sofa: 'M4 11V8a3 3 0 0 1 3-3h10a3 3 0 0 1 3 3v3M2 13a2 2 0 0 1 4 0v2h12v-2a2 2 0 0 1 4 0v5H2zM5 18v2M19 18v2',
   share: 'M4 12v8a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-8M16 6l-4-4-4 4M12 2v13',
   out: 'M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9',
+  ruler: 'M21.3 15.3 8.7 2.7a1 1 0 0 0-1.4 0L2.7 7.3a1 1 0 0 0 0 1.4l12.6 12.6a1 1 0 0 0 1.4 0l4.6-4.6a1 1 0 0 0 0-1.4zM7.5 10.5l2-2M10.5 13.5l2-2M13.5 16.5l2-2',
+  tag: 'M20.6 13.4 13.4 20.6a2 2 0 0 1-2.8 0L2 12V2h10l8.6 8.6a2 2 0 0 1 0 2.8zM7 7h.01',
+  copy: 'M20 9h-9a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h9a2 2 0 0 0 2-2v-9a2 2 0 0 0-2-2zM5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1',
   download: 'M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M7 10l5 5 5-5M12 15V3',
 }
 export function Icon({ n, ...p }) {
@@ -60,7 +63,7 @@ export function Collage({ items }) {
   return <div className="collage">{imgs.map(i => <Photo key={i.id} src={i.image_url} size={null} />)}</div>
 }
 
-export function ProductCard({ it, sub }) {
+export function ProductCard({ it, sub, noFit }) {
   const ch = changePct(it), disc = discountPct(it)
   const price = it.status === 'bought' ? it.bought_price : linePrice(it)
   return (
@@ -74,6 +77,7 @@ export function ProductCard({ it, sub }) {
         {it.status === 'pending' && ch != null && ch >= 1 && <span className="tag ink">▲ {ch.toFixed(0)} %</span>}
         {it.status === 'pending' && it.in_stock === false && <span className="tag warn">Agotado</span>}
         {it.status === 'pending' && it.stock_text === 'Pocas unidades' && <span className="tag warn">Últimas uds.</span>}
+        {it.status === 'pending' && noFit && <span className="tag warn">No cabe</span>}
       </div>
       <b>{it.name}</b>
       <div className="pr">

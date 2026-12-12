@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react'
 import * as db from './db'
 import { go, Icon } from './ui'
 import BulkAdd from './screens/BulkAdd'
+import Coupons from './screens/Coupons'
 import Login, { Onboarding } from './screens/Login'
 import Home from './screens/Home'
 import { Rooms, RoomDetail } from './screens/Rooms'
@@ -43,7 +44,7 @@ export default function App() {
     if (db.DEMO || !user) return
     let t
     const ch = db.supabase.channel('casa')
-    for (const table of ['items', 'rooms', 'lists', 'households', 'members', 'notifications'])
+    for (const table of ['items', 'rooms', 'lists', 'households', 'members', 'notifications', 'spaces', 'coupons'])
       ch.on('postgres_changes', { event: '*', schema: 'public', table }, () => { clearTimeout(t); t = setTimeout(reload, 400) })
     ch.subscribe()
     return () => { clearTimeout(t); db.supabase.removeChannel(ch) }
@@ -84,6 +85,7 @@ export default function App() {
     case 'lista': screen = <ListDetail {...props} id={id} />; tab = 'listas'; break
     case 'item': screen = <ItemDetail key={id} {...props} id={id} />; tab = ''; break
     case 'nuevo': screen = <ItemForm key={hash} {...props} />; break
+    case 'cupones': screen = <Coupons {...props} />; tab = ''; break
     case 'varios': screen = <BulkAdd {...props} />; tab = ''; break
     case 'editar': screen = <ItemForm key={id} {...props} id={id} />; break
     case 'gastos': screen = <Spending {...props} />; break

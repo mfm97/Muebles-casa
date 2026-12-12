@@ -45,3 +45,22 @@ export const changePct = it => {
   return (it.current_price - it.noted_price) / it.noted_price * 100
 }
 export const discountPct = it => it.regular_price && it.current_price ? (1 - it.current_price / it.regular_price) * 100 : null
+
+// ¿Cabe el mueble en su hueco? Compara ancho, fondo y alto (cm)
+export function fit(it, space) {
+  if (!space) return null
+  const dims = [['width', 'max_width', 'ancho'], ['depth', 'max_depth', 'fondo'], ['height', 'max_height', 'alto']]
+  const issues = [], known = []
+  for (const [a, b, l] of dims) {
+    if (it[a] == null || space[b] == null) continue
+    known.push(l)
+    if (Number(it[a]) > Number(space[b])) issues.push(`${l} ${it[a]} > ${space[b]} cm`)
+  }
+  if (!known.length) return null
+  return { ok: issues.length === 0, issues }
+}
+export const dimsText = o => {
+  const v = [o.width ?? o.max_width, o.depth ?? o.max_depth, o.height ?? o.max_height]
+  if (v.every(x => x == null)) return null
+  return v.map(x => x ?? '–').join(' × ') + ' cm'
+}

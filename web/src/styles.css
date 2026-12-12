@@ -188,3 +188,10 @@ input:focus,select:focus,textarea:focus{border-color:var(--ink)}
 .login-art{width:120px;height:120px;border-radius:32px;background:var(--lime);display:grid;place-items:center;margin-bottom:28px}
 .login-art svg{width:64px;height:64px;color:var(--lime-ink)}
 .stats{display:flex;gap:22px;margin:18px 4px 0}.stats span{display:block;font-size:13px;color:var(--mute)}.stats b{font:400 32px/1.1 var(--serif)}
+.three{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}.three label{font-weight:500}
+.spaces{display:flex;flex-direction:column;gap:8px}
+.space{display:flex;align-items:center;gap:12px;border:1.5px dashed var(--line);background:var(--surf);border-radius:18px;padding:12px 14px;text-align:left}
+.space svg{width:22px;height:22px;flex:none}.space span{display:flex;flex-direction:column}.space b{font-weight:600}.space small{color:var(--mute);font-size:13px}
+.fitbox{display:flex;gap:10px;align-items:center;border-radius:16px;padding:12px 14px;font-size:14px;margin:10px 0}.fitbox.ok{background:var(--lime);color:var(--lime-ink)}.fitbox.bad{background:#ffe1dc;color:#7a1d12}.fitbox svg{width:20px;height:20px;flex:none}
+.coupon{display:flex;align-items:center;gap:12px;padding:12px 0;border-top:1px solid var(--line)}.coupon code{font:600 17px ui-monospace,Menlo,monospace;letter-spacing:.04em;background:var(--lime);color:var(--lime-ink);padding:4px 10px;border-radius:8px}
+.coupon.used{opacity:.45}.coupon.used code{background:var(--surf2);text-decoration:line-through}.coupon div{flex:1;display:flex;flex-direction:column;gap:2px}.coupon small{color:var(--mute);font-size:12px}

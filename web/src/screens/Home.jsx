@@ -34,6 +34,8 @@ export default function Home({ data, household, user }) {
         <div className="quick">
           <button onClick={() => go('/varios')}><Icon n="layers" />Añadir varios enlaces</button>
           <button onClick={() => go('/ajustes')}><Icon n="download" />Importar nuestra lista</button>
+          <button onClick={() => go('/nuevo?comprado=1')}><Icon n="check" />Apuntar algo ya comprado</button>
+          <button onClick={() => go('/cupones')}><Icon n="tag" />Códigos de descuento</button>
         </div>
       </>) : (<>
         <section className="hero">
@@ -53,6 +55,8 @@ export default function Home({ data, household, user }) {
         <div className="quick">
           <button onClick={() => go('/plan')}><Icon n="spark" />¿Qué compramos con lo que tenemos?</button>
           <button onClick={() => go('/varios')}><Icon n="layers" />Añadir varios enlaces de golpe</button>
+          <button onClick={() => go('/nuevo?comprado=1')}><Icon n="check" />Apuntar algo ya comprado</button>
+          <button onClick={() => go('/cupones')}><Icon n="tag" />Códigos de descuento{(data.coupons || []).filter(c => !c.used).length ? ` · ${(data.coupons || []).filter(c => !c.used).length}` : ''}</button>
         </div>
 
         {deals.length > 0 && (<>

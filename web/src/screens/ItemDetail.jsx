@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import * as db from '../db'
 import { Header, Photo, Sheet, go, Empty, back, Icon, ProductCard, Chips } from '../ui'
-import { eur, unitPrice, linePrice, changePct, discountPct, fmtDate, ago } from '../util'
+import { eur, unitPrice, linePrice, changePct, discountPct, fmtDate, ago, fit, dimsText } from '../util'
 
 function Chart({ points }) {
   const pts = points.filter(p => p.price != null)
@@ -35,6 +35,9 @@ export default function ItemDetail({ data, api, id }) {
   const room = data.rooms.find(r => r.id === it.room_id)
   const list = data.lists.find(l => l.id === it.list_id)
   const ch = changePct(it), disc = discountPct(it)
+  const space = (data.spaces || []).find(sp => sp.id === it.space_id)
+  const fitRes = fit(it, space)
+  const coupons = (data.coupons || []).filter(c => !c.used && it.store && c.store.toLowerCase() === it.store.toLowerCase() && (!c.expires || c.expires >= new Date().toISOString().slice(0, 10)))
   const alts = it.option_group ? data.items.filter(i => i.option_group === it.option_group && i.room_id === it.room_id && i.id !== it.id) : []
   return (
     <div className="page" style={{ paddingBottom: 110 }}>
@@ -77,6 +80,23 @@ export default function ItemDetail({ data, api, id }) {
         </section>
       )}
 
+      {(dimsText(it) || space) && (
+        <section className="card">
+          <p className="eyebrow">Medidas</p>
+          <p className="serif" style={{ fontSize: 26, margin: 0 }}>{dimsText(it) || 'Sin medidas'}</p>
+          {space && <p className="tiny muted" style={{ margin: '4px 0 0' }}>Hueco «{space.name}»: máx. {dimsText(space) || 'sin medidas'}</p>}
+          {fitRes && <div className={'fitbox ' + (fitRes.ok ? 'ok' : 'bad')}><Icon n={fitRes.ok ? 'check' : 'x'} />{fitRes.ok ? 'Cabe' : 'No cabe: ' + fitRes.issues.join(', ')}</div>}
+        </section>
+      )}
+      {it.status === 'pending' && coupons.length > 0 && (
+        <section className="card">
+          <p className="eyebrow">Códigos de {it.store}</p>
+          {coupons.map(c => (
+            <div key={c.id} className="coupon"><code>{c.code}</code><div>{c.description && <span>{c.description}</span>}{c.expires && <small>Hasta el {fmtDate(c.expires)}</small>}</div>
+              <button className="icon-btn" aria-label="Copiar" onClick={() => navigator.clipboard?.writeText(c.code)}><Icon n="copy" /></button></div>
+          ))}
+        </section>
+      )}
       {alts.length > 0 && (<>
         <div className="sec"><h3>Otras opciones</h3><span className="muted tiny">{it.option_group}</span></div>
         <div className="rail">{alts.map(a => <ProductCard key={a.id} it={a} sub={a.store} />)}</div>

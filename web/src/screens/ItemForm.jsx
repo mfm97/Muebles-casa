@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import * as db from '../db'
 import { Header, Photo, back, go, Icon, Chips } from '../ui'
-import { storeFromUrl, nameFromUrl, eur } from '../util'
+import { storeFromUrl, nameFromUrl, eur, fit, dimsText } from '../util'
 
 const firstUrl = v => (v || '').match(/https?:\/\/[^\s"'<>]+/)?.[0] || null
 
@@ -10,6 +10,8 @@ export default function ItemForm({ data, api, household, id, params }) {
   const blank = () => ({
     name: '', url: '', room_id: params.get('room') || sessionStorage.getItem('ultimaEstancia') || '', list_id: params.get('list') || '',
     noted_price: '', quantity: 1, priority: 2, option_group: '', target_price: '', notes: '', image_url: '', store: null,
+    width: '', depth: '', height: '', space_id: params.get('space') || '',
+    bought: params.get('comprado') === '1', bought_price: '', bought_at: new Date().toISOString().slice(0, 10),
   })
   const [f, setF] = useState(() => it ? { ...it, noted_price: it.noted_price ?? it.current_price ?? '' } : blank())
   const [busy, setBusy] = useState(false)
@@ -22,6 +24,9 @@ export default function ItemForm({ data, api, household, id, params }) {
   const lastRead = useRef(it?.url || null)
   const set = (k, v) => setF(p => ({ ...p, [k]: v }))
   const rooms = [...data.rooms].sort((a, b) => a.position - b.position)
+  const spaces = (data.spaces || []).filter(sp => sp.room_id === f.room_id)
+  const space = spaces.find(sp => sp.id === f.space_id)
+  const fitRes = fit({ width: f.width === '' ? null : f.width, depth: f.depth === '' ? null : f.depth, height: f.height === '' ? null : f.height }, space)
   const groups = [...new Set(data.items.filter(i => i.option_group && (!f.room_id || i.room_id === f.room_id)).map(i => i.option_group))]
 
   async function read(url) {
@@ -69,7 +74,9 @@ export default function ItemForm({ data, api, household, id, params }) {
       room_id: f.room_id || null, list_id: f.list_id || null, noted_price: num(f.noted_price), quantity: Number(f.quantity) || 1,
       priority: Number(f.priority), option_group: f.option_group?.trim() || null, target_price: num(f.target_price),
       notes: f.notes?.trim() || null, image_url: f.image_url || null,
+      width: num(f.width), depth: num(f.depth), height: num(f.height), space_id: f.space_id || null,
     }
+    if (!it && f.bought) Object.assign(row, { status: 'bought', bought_price: num(f.bought_price) ?? num(f.noted_price), bought_at: f.bought_at || null })
     if (url && (!it || it.url !== url)) Object.assign(row, { fetch_requested: true, last_error: null, current_price: f.current_price_preview ?? null, regular_price: null })
     if (!url) Object.assign(row, { current_price: null, regular_price: null, fetch_requested: false })
     if (f.room_id) sessionStorage.setItem('ultimaEstancia', f.room_id)
@@ -78,7 +85,7 @@ export default function ItemForm({ data, api, household, id, params }) {
       const r = await api.add('items', { ...row, created_by: db.DEMO ? undefined : api.user.id })
       if (another) {
         setSaved(n => n + 1); nameTouched.current = false; lastRead.current = null
-        setF(p => ({ ...blank(), room_id: p.room_id, list_id: p.list_id, option_group: p.option_group })); setReadMsg(null); setBusy(false)
+        setF(p => ({ ...blank(), room_id: p.room_id, list_id: p.list_id, option_group: p.option_group, bought: p.bought })); setReadMsg(null); setBusy(false)
         window.scrollTo(0, 0)
       } else go('/item/' + r.id)
     } catch (er) { setErr(er.message); setBusy(false) }
@@ -109,14 +116,37 @@ export default function ItemForm({ data, api, household, id, params }) {
         )}
         {readMsg && <p className="tiny muted" style={{ margin: 0 }}>{readMsg}</p>}
 
+        {!it && (
+          <div className="seg" style={{ margin: 0 }}>
+            <button type="button" className={!f.bought ? 'on' : ''} onClick={() => set('bought', false)}>Lo queremos</button>
+            <button type="button" className={f.bought ? 'on' : ''} onClick={() => set('bought', true)}>Ya lo hemos comprado</button>
+          </div>
+        )}
         <label>Nombre para identificarlo<input value={f.name} onChange={e => { nameTouched.current = true; set('name', e.target.value) }} placeholder="Ej. Sofá gris del salón" required={!f.url} /></label>
-        <div className="lbl">Estancia<Chips value={f.room_id || ''} onChange={v => set('room_id', v)} options={[['', 'Sin estancia'], ...rooms.map(r => [r.id, r.name])]} /></div>
+        <div className="lbl">Estancia<Chips value={f.room_id || ''} onChange={v => setF(p => ({ ...p, room_id: v, space_id: '' }))} options={[['', 'Sin estancia'], ...rooms.map(r => [r.id, r.name])]} /></div>
+        {f.bought && !it && (
+          <div className="two">
+            <label>Pagado en total (€)<input type="number" inputMode="decimal" step="0.01" value={f.bought_price} onChange={e => set('bought_price', e.target.value)} placeholder={f.noted_price !== '' ? String(f.noted_price) : ''} required={f.noted_price === ''} /></label>
+            <label>Fecha de compra<input type="date" value={f.bought_at} onChange={e => set('bought_at', e.target.value)} /></label>
+          </div>
+        )}
+        {spaces.length > 0 && <div className="lbl">¿Para qué hueco?<Chips value={f.space_id || ''} onChange={v => set('space_id', v)} options={[['', 'Ninguno'], ...spaces.map(sp => [sp.id, sp.name + (dimsText(sp) ? ' · ' + dimsText(sp) : '')])]} /></div>}
+        {(spaces.length > 0 || more) && (
+          <div className="lbl">Medidas del mueble (cm)
+            <div className="three">
+              <label>Ancho<input type="number" inputMode="decimal" value={f.width ?? ''} onChange={e => set('width', e.target.value)} /></label>
+              <label>Fondo<input type="number" inputMode="decimal" value={f.depth ?? ''} onChange={e => set('depth', e.target.value)} /></label>
+              <label>Alto<input type="number" inputMode="decimal" value={f.height ?? ''} onChange={e => set('height', e.target.value)} /></label>
+            </div>
+          </div>
+        )}
+        {fitRes && <div className={'fitbox ' + (fitRes.ok ? 'ok' : 'bad')}><Icon n={fitRes.ok ? 'check' : 'x'} />{fitRes.ok ? `Cabe en «${space.name}»` : `No cabe en «${space.name}»: ${fitRes.issues.join(', ')}`}</div>}
         <div className="two">
-          <label>Precio (€)<input type="number" inputMode="decimal" step="0.01" value={f.noted_price ?? ''} onChange={e => set('noted_price', e.target.value)} /></label>
+          <label>{f.bought && !it ? 'Precio en la tienda (€)' : 'Precio (€)'}<input type="number" inputMode="decimal" step="0.01" value={f.noted_price ?? ''} onChange={e => set('noted_price', e.target.value)} /></label>
           <label>Cantidad<input type="number" inputMode="numeric" min="1" value={f.quantity} onChange={e => set('quantity', e.target.value)} /></label>
         </div>
 
-        {!more ? <button type="button" className="link" onClick={() => setMore(true)}>Más opciones: lista, alternativas, prioridad, foto, notas</button> : (<>
+        {!more ? <button type="button" className="link" onClick={() => setMore(true)}>Más opciones: medidas, lista, alternativas, prioridad, foto, notas</button> : (<>
           {data.lists.length > 0 && <div className="lbl">Lista<Chips value={f.list_id || ''} onChange={v => set('list_id', v)} options={[['', 'Ninguna'], ...data.lists.map(l => [l.id, l.name])]} /></div>}
           <label>¿Es una opción entre varias? Mismo nombre de grupo para las alternativas
             <input list="groups" value={f.option_group || ''} onChange={e => set('option_group', e.target.value)} placeholder="Ej. Sofá" />

@@ -1,4 +1,4 @@
--- Esquema de la app de muebles. Idempotente: se puede ejecutar varias veces. (v4)
+-- Esquema de la app de muebles. Idempotente: se puede ejecutar varias veces. (v5)
 
 create extension if not exists pgcrypto;
 
@@ -296,3 +296,45 @@ exception when others then
 end $$;
 revoke execute on function public.preview_url(text) from public, anon;
 grant execute on function public.preview_url(text) to authenticated;
+
+-- Huecos con medidas máximas (ej. "Mueble TV": como mucho 180 x 45 x 60 cm)
+create table if not exists public.spaces (
+  id uuid primary key default gen_random_uuid(),
+  household_id uuid not null references public.households(id) on delete cascade,
+  room_id uuid references public.rooms(id) on delete cascade,
+  name text not null,
+  max_width numeric, max_depth numeric, max_height numeric,
+  notes text,
+  created_at timestamptz not null default now()
+);
+alter table public.items add column if not exists width numeric;
+alter table public.items add column if not exists depth numeric;
+alter table public.items add column if not exists height numeric;
+alter table public.items add column if not exists space_id uuid references public.spaces(id) on delete set null;
+
+-- Códigos de descuento por tienda
+create table if not exists public.coupons (
+  id uuid primary key default gen_random_uuid(),
+  household_id uuid not null references public.households(id) on delete cascade,
+  store text not null,
+  code text not null,
+  description text,
+  expires date,
+  used boolean not null default false,
+  created_at timestamptz not null default now()
+);
+
+alter table public.spaces enable row level security;
+alter table public.coupons enable row level security;
+do $$
+declare t text;
+begin
+  foreach t in array array['spaces','coupons'] loop
+    execute format('drop policy if exists %1$s_all on public.%1$s', t);
+    execute format('create policy %1$s_all on public.%1$s for all using (public.is_member(household_id)) with check (public.is_member(household_id))', t);
+    if exists (select 1 from pg_publication where pubname = 'supabase_realtime')
+       and not exists (select 1 from pg_publication_tables where pubname = 'supabase_realtime' and schemaname = 'public' and tablename = t) then
+      execute format('alter publication supabase_realtime add table public.%I', t);
+    end if;
+  end loop;
+end $$;

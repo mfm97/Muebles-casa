@@ -78,6 +78,7 @@ export default function Settings({ data, api, user, household }) {
       <section className="card">
         <h2>Más</h2>
         <button className="row" onClick={() => go('/estancias')}><span className="row-i"><Icon n="rooms" /></span><div className="row-m"><b>Gestionar estancias</b></div></button>
+        <button className="row" onClick={() => go('/cupones')}><span className="row-i"><Icon n="tag" /></span><div className="row-m"><b>Códigos de descuento</b></div></button>
         <button className="row" onClick={() => go('/varios')}><span className="row-i"><Icon n="layers" /></span><div className="row-m"><b>Añadir varios o importar una lista</b><small>Pega enlaces o una lista de texto con estancias y precios</small></div></button>
         <button className="row" disabled={busy} onClick={importSeed}><span className="row-i"><Icon n="download" /></span><div className="row-m"><b>Importar nuestra lista original</b><small>{seed.length} muebles de vuestra lista de 12/12/2026</small></div></button>
         <button className="row" onClick={() => db.auth.signOut().then(() => location.reload())}><span className="row-i"><Icon n="out" /></span><div className="row-m"><b>Cerrar sesión</b><small>{db.DEMO ? 'Modo prueba' : user.email}</small></div></button>

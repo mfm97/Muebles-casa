@@ -7,7 +7,7 @@ let VAPID_PUBLIC = import.meta.env.VITE_VAPID_PUBLIC_KEY
 export const DEMO = !URL_ || !KEY
 export const supabase = DEMO ? null : createClient(URL_, KEY)
 
-const TABLES = ['households', 'members', 'rooms', 'lists', 'items', 'notification_prefs', 'notifications']
+const TABLES = ['households', 'members', 'rooms', 'lists', 'items', 'notification_prefs', 'notifications', 'spaces', 'coupons']
 const uid = () => (crypto.randomUUID ? crypto.randomUUID() : Math.random().toString(36).slice(2) + Date.now())
 
 // ---------- Modo demo (localStorage) ----------
@@ -90,7 +90,7 @@ export async function insert(table, row) {
     const d = demoInit()
     const r = { id: uid(), created_at: new Date().toISOString(), ...row }
     if (table === 'items') Object.assign(r, { status: 'pending', quantity: 1, priority: 2, ...r })
-    d[table].push(r); demoSave(d); return r
+    ;(d[table] ||= []).push(r); demoSave(d); return r
   }
   const { data, error } = await supabase.from(table).insert(row).select().single()
   if (error) throw error
@@ -100,7 +100,7 @@ export async function insert(table, row) {
 export async function update(table, id, patch, key = 'id') {
   if (DEMO) {
     const d = demoInit()
-    const r = d[table].find(x => x[key] === id)
+    const r = (d[table] ||= []).find(x => x[key] === id)
     if (r) Object.assign(r, patch); else d[table].push({ [key]: id, ...patch })
     demoSave(d); return r
   }
@@ -123,7 +123,7 @@ export async function upsert(table, row) {
 }
 
 export async function remove(table, id) {
-  if (DEMO) { const d = demoInit(); d[table] = d[table].filter(x => x.id !== id); demoSave(d); return }
+  if (DEMO) { const d = demoInit(); d[table] = (d[table] || []).filter(x => x.id !== id); demoSave(d); return }
   const { error } = await supabase.from(table).delete().eq('id', id)
   if (error) throw error
 }
