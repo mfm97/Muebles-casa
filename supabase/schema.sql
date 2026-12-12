@@ -1,4 +1,4 @@
--- Esquema de la app de muebles. Idempotente: se puede ejecutar varias veces. (v2)
+-- Esquema de la app de muebles. Idempotente: se puede ejecutar varias veces. (v3)
 
 create extension if not exists pgcrypto;
 

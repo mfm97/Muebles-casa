@@ -17,6 +17,13 @@ jobs:
         with: { python-version: '3.12' }
       - run: pip install -q -r scripts/requirements.txt && python scripts/setup_keys.py
         env: { DATABASE_URL: '${{ secrets.DATABASE_URL }}' }
+      - name: Probar la lectura inmediata de enlaces
+        env: { DATABASE_URL: '${{ secrets.DATABASE_URL }}' }
+        run: |
+          for u in https://www.sklum.com/es/comprar-mesas-de-centro/171493-mesa-de-centro-en-travertino-y-madera-de-mango-lavinia.html https://decowood.com/es/sofas-derecha/7074-sofa-con-chaise-longue-derecho-desenfundable-de-color-beige-de-280cm-8435793547876.html; do
+            r=$(psql "$DATABASE_URL" -At -c "begin; select set_config('request.jwt.claim.sub', (select user_id::text from members limit 1), true); select set_config('request.jwt.claims', json_build_object('sub', (select user_id from members limit 1))::text, true); select left(public.preview_url('$u')::text, 300); rollback;" | tail -2 | head -1)
+            echo "::notice title=Lectura inmediata::$r"
+          done
       - name: Revisar ya los muebles pendientes
         env: { GH_TOKEN: '${{ github.token }}' }
         run: gh workflow run prices.yml -f modo=pendientes || true
