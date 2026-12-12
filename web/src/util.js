@@ -1,0 +1,47 @@
+export const eur = (n, dec) => n == null || isNaN(n) ? '—' :
+  Number(n).toLocaleString('es-ES', { style: 'currency', currency: 'EUR', maximumFractionDigits: dec ?? (Number(n) % 1 ? 2 : 0), minimumFractionDigits: dec ?? (Number(n) % 1 ? 2 : 0) })
+export const unitPrice = it => it.current_price ?? it.noted_price ?? null
+export const linePrice = it => unitPrice(it) == null ? null : unitPrice(it) * (it.quantity || 1)
+export const paid = it => it.bought_price ?? linePrice(it) ?? 0
+export const fmtDate = d => d ? new Date(d).toLocaleDateString('es-ES', { day: 'numeric', month: 'short', year: 'numeric' }) : ''
+export const ago = d => {
+  if (!d) return 'nunca'
+  const m = Math.round((Date.now() - new Date(d)) / 60000)
+  if (m < 60) return `hace ${m} min`
+  const h = Math.round(m / 60); if (h < 24) return `hace ${h} h`
+  return `hace ${Math.round(h / 24)} días`
+}
+export const storeFromUrl = url => {
+  try {
+    const h = new URL(url).hostname.replace('www.', '')
+    const map = { 'sklum.com': 'Sklum', 'decowood.com': 'Decowood', 'homary.com': 'Homary', 'pccomponentes.com': 'PcComponentes', 'create-store.com': 'Create', 'themasie.com': 'Themasie', 'bricodepot.es': 'Brico Depôt', 'kavehome.com': 'Kave Home', 'ikea.com': 'IKEA', 'vente-unique.es': 'Vente-unique', 'amazon.es': 'Amazon', 'leroymerlin.es': 'Leroy Merlin' }
+    for (const k in map) if (h.endsWith(k)) return map[k]
+    return h.split('.')[0].replace(/^./, c => c.toUpperCase())
+  } catch { return null }
+}
+export const nameFromUrl = url => {
+  try {
+    const last = new URL(url).pathname.split('/').filter(Boolean).pop() || ''
+    const s = decodeURIComponent(last).replace(/\.html?$/, '').replace(/^\d+-/, '').replace(/-\d{6,}$/, '').replace(/-/g, ' ').trim()
+    return s ? s[0].toUpperCase() + s.slice(1) : ''
+  } catch { return '' }
+}
+// Mueble "contado" para el presupuesto: de cada grupo de alternativas, solo la más barata (o la comprada)
+export function pendingPlan(items) {
+  const pend = items.filter(i => i.status === 'pending')
+  const boughtGroups = new Set(items.filter(i => i.status === 'bought' && i.option_group).map(i => i.room_id + '|' + i.option_group))
+  const out = []; const groups = {}
+  for (const i of pend) {
+    if (!i.option_group) { out.push(i); continue }
+    const k = i.room_id + '|' + i.option_group
+    if (boughtGroups.has(k)) continue
+    const cur = groups[k]
+    if (!cur || (linePrice(i) ?? Infinity) < (linePrice(cur) ?? Infinity)) groups[k] = i
+  }
+  return out.concat(Object.values(groups))
+}
+export const changePct = it => {
+  if (it.current_price == null || it.noted_price == null || !it.noted_price) return null
+  return (it.current_price - it.noted_price) / it.noted_price * 100
+}
+export const discountPct = it => it.regular_price && it.current_price ? (1 - it.current_price / it.regular_price) * 100 : null

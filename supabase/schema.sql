@@ -1,0 +1,205 @@
+-- Esquema de la app de muebles. Idempotente: se puede ejecutar varias veces.
+
+create extension if not exists pgcrypto;
+
+-- Casas (hogares). Varias personas comparten una casa.
+create table if not exists public.households (
+  id uuid primary key default gen_random_uuid(),
+  name text not null default 'Nuestra casa',
+  budget numeric,
+  target_date date,
+  invite_code text not null unique default upper(substr(md5(random()::text), 1, 6)),
+  created_at timestamptz not null default now()
+);
+
+create table if not exists public.members (
+  household_id uuid not null references public.households(id) on delete cascade,
+  user_id uuid not null references auth.users(id) on delete cascade,
+  display_name text,
+  created_at timestamptz not null default now(),
+  primary key (household_id, user_id)
+);
+
+create table if not exists public.rooms (
+  id uuid primary key default gen_random_uuid(),
+  household_id uuid not null references public.households(id) on delete cascade,
+  name text not null,
+  icon text default '🏠',
+  budget numeric,
+  position int not null default 0,
+  created_at timestamptz not null default now()
+);
+
+create table if not exists public.lists (
+  id uuid primary key default gen_random_uuid(),
+  household_id uuid not null references public.households(id) on delete cascade,
+  name text not null,
+  icon text default '📋',
+  created_at timestamptz not null default now()
+);
+
+create table if not exists public.items (
+  id uuid primary key default gen_random_uuid(),
+  household_id uuid not null references public.households(id) on delete cascade,
+  room_id uuid references public.rooms(id) on delete set null,
+  list_id uuid references public.lists(id) on delete set null,
+  name text not null,
+  url text,
+  store text,
+  image_url text,
+  quantity int not null default 1,
+  priority int not null default 2,           -- 1 alta, 2 media, 3 baja
+  option_group text,                          -- alternativas para el mismo mueble
+  noted_price numeric,                        -- precio anotado a mano
+  current_price numeric,                      -- último precio leído
+  regular_price numeric,                      -- precio sin descuento, si la tienda lo muestra
+  currency text default 'EUR',
+  in_stock boolean,
+  stock_text text,
+  target_price numeric,                       -- avísame si baja de aquí
+  status text not null default 'pending' check (status in ('pending','bought','discarded')),
+  bought_price numeric,
+  bought_at date,
+  notes text,
+  last_checked timestamptz,
+  last_error text,
+  fetch_requested boolean not null default true,
+  created_by uuid references auth.users(id),
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+
+create table if not exists public.price_history (
+  id bigserial primary key,
+  item_id uuid not null references public.items(id) on delete cascade,
+  price numeric,
+  regular_price numeric,
+  in_stock boolean,
+  checked_at timestamptz not null default now()
+);
+create index if not exists price_history_item_idx on public.price_history(item_id, checked_at desc);
+
+-- Preferencias de aviso por persona
+create table if not exists public.notification_prefs (
+  user_id uuid primary key references auth.users(id) on delete cascade,
+  price_down boolean not null default true,
+  price_up boolean not null default false,
+  low_stock boolean not null default true,
+  back_in_stock boolean not null default true,
+  target_reached boolean not null default true,
+  discount boolean not null default true,
+  min_change_pct numeric not null default 0,
+  updated_at timestamptz not null default now()
+);
+
+create table if not exists public.push_subscriptions (
+  id uuid primary key default gen_random_uuid(),
+  user_id uuid not null references auth.users(id) on delete cascade,
+  endpoint text not null unique,
+  p256dh text not null,
+  auth text not null,
+  user_agent text,
+  created_at timestamptz not null default now()
+);
+
+create table if not exists public.notifications (
+  id bigserial primary key,
+  household_id uuid not null references public.households(id) on delete cascade,
+  user_id uuid not null references auth.users(id) on delete cascade,
+  item_id uuid references public.items(id) on delete cascade,
+  kind text not null,
+  title text not null,
+  body text,
+  read boolean not null default false,
+  created_at timestamptz not null default now()
+);
+create index if not exists notifications_user_idx on public.notifications(user_id, created_at desc);
+
+-- Funciones auxiliares ----------------------------------------------------
+create or replace function public.is_member(h uuid) returns boolean
+language sql security definer stable set search_path = public as $$
+  select exists(select 1 from public.members where household_id = h and user_id = auth.uid());
+$$;
+
+create or replace function public.create_household(p_name text, p_display_name text)
+returns uuid language plpgsql security definer set search_path = public as $$
+declare h uuid;
+begin
+  insert into households(name) values (coalesce(nullif(p_name,''),'Nuestra casa')) returning id into h;
+  insert into members(household_id, user_id, display_name) values (h, auth.uid(), p_display_name);
+  insert into rooms(household_id, name, icon, position) values
+    (h,'Salón-comedor','🛋️',1),(h,'Recibidor','🚪',2),(h,'Dormitorio principal','🛏️',3),
+    (h,'Vestidor','👗',4),(h,'Despacho / invitados','💻',5),(h,'Baños','🛁',6),
+    (h,'Cocina','🍳',7),(h,'Terraza','🌿',8),(h,'Otros','📦',9);
+  insert into notification_prefs(user_id) values (auth.uid()) on conflict do nothing;
+  return h;
+end $$;
+
+create or replace function public.join_household(p_code text, p_display_name text)
+returns uuid language plpgsql security definer set search_path = public as $$
+declare h uuid;
+begin
+  select id into h from households where invite_code = upper(trim(p_code));
+  if h is null then raise exception 'Código no válido'; end if;
+  insert into members(household_id, user_id, display_name) values (h, auth.uid(), p_display_name)
+    on conflict do nothing;
+  insert into notification_prefs(user_id) values (auth.uid()) on conflict do nothing;
+  return h;
+end $$;
+
+create or replace function public.touch_updated_at() returns trigger language plpgsql as $$
+begin new.updated_at = now(); return new; end $$;
+drop trigger if exists items_touch on public.items;
+create trigger items_touch before update on public.items for each row execute function public.touch_updated_at();
+
+-- Seguridad (RLS) ----------------------------------------------------------
+alter table public.households enable row level security;
+alter table public.members enable row level security;
+alter table public.rooms enable row level security;
+alter table public.lists enable row level security;
+alter table public.items enable row level security;
+alter table public.price_history enable row level security;
+alter table public.notification_prefs enable row level security;
+alter table public.push_subscriptions enable row level security;
+alter table public.notifications enable row level security;
+
+drop policy if exists hh_sel on public.households;
+create policy hh_sel on public.households for select using (public.is_member(id));
+drop policy if exists hh_upd on public.households;
+create policy hh_upd on public.households for update using (public.is_member(id));
+
+drop policy if exists mem_sel on public.members;
+create policy mem_sel on public.members for select using (public.is_member(household_id));
+drop policy if exists mem_upd on public.members;
+create policy mem_upd on public.members for update using (user_id = auth.uid());
+
+do $$
+declare t text;
+begin
+  foreach t in array array['rooms','lists','items'] loop
+    execute format('drop policy if exists %1$s_all on public.%1$s', t);
+    execute format('create policy %1$s_all on public.%1$s for all using (public.is_member(household_id)) with check (public.is_member(household_id))', t);
+  end loop;
+end $$;
+
+drop policy if exists ph_sel on public.price_history;
+create policy ph_sel on public.price_history for select using (
+  exists(select 1 from public.items i where i.id = item_id and public.is_member(i.household_id)));
+
+drop policy if exists np_all on public.notification_prefs;
+create policy np_all on public.notification_prefs for all using (user_id = auth.uid()) with check (user_id = auth.uid());
+drop policy if exists ps_all on public.push_subscriptions;
+create policy ps_all on public.push_subscriptions for all using (user_id = auth.uid()) with check (user_id = auth.uid());
+drop policy if exists n_all on public.notifications;
+create policy n_all on public.notifications for all using (user_id = auth.uid()) with check (user_id = auth.uid());
+
+grant execute on function public.create_household(text,text) to authenticated;
+grant execute on function public.join_household(text,text) to authenticated;
+
+-- Fotos subidas desde el móvil
+insert into storage.buckets (id, name, public) values ('fotos','fotos', true)
+  on conflict (id) do nothing;
+drop policy if exists fotos_ins on storage.objects;
+create policy fotos_ins on storage.objects for insert to authenticated with check (bucket_id = 'fotos');
+drop policy if exists fotos_del on storage.objects;
+create policy fotos_del on storage.objects for delete to authenticated using (bucket_id = 'fotos' and owner = auth.uid());

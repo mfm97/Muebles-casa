@@ -1,0 +1,345 @@
+"""Revisa los precios de los muebles y envía avisos.
+
+Uso:
+  python scripts/check_prices.py            # revisa todos los muebles pendientes
+  python scripts/check_prices.py --pending  # solo los recién añadidos o pedidos a mano
+
+Variables de entorno: DATABASE_URL, VAPID_PRIVATE_KEY, VAPID_SUBJECT, APP_URL.
+"""
+import json
+import os
+import re
+import sys
+import time
+from urllib.parse import urlparse
+
+import psycopg
+import requests
+from bs4 import BeautifulSoup
+from psycopg.rows import dict_row
+
+UA = (
+    "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 "
+    "(KHTML, like Gecko) Chrome/131.0 Mobile Safari/537.36"
+)
+HEADERS = {
+    "User-Agent": UA,
+    "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+    "Accept-Language": "es-ES,es;q=0.9",
+}
+
+STORE_NAMES = {
+    "sklum.com": "Sklum", "decowood.com": "Decowood", "homary.com": "Homary",
+    "pccomponentes.com": "PcComponentes", "create-store.com": "Create",
+    "themasie.com": "Themasie", "bricodepot.es": "Brico Depôt", "kavehome.com": "Kave Home",
+    "ikea.com": "IKEA", "vente-unique.es": "Vente-unique", "amazon.es": "Amazon",
+    "leroymerlin.es": "Leroy Merlin", "maisonsdumonde.com": "Maisons du Monde",
+    "zarahome.com": "Zara Home", "elcorteingles.es": "El Corte Inglés",
+}
+
+
+def store_from_url(url):
+    host = urlparse(url).netloc.lower()
+    for k, v in STORE_NAMES.items():
+        if k in host:
+            return v
+    return host.replace("www.", "").split(".")[0].capitalize()
+
+
+def to_num(v):
+    if v is None:
+        return None
+    if isinstance(v, (int, float)):
+        return float(v)
+    s = str(v).strip().replace("\xa0", "").replace("€", "").replace(" ", "")
+    if not s:
+        return None
+    # 1.299,00 -> 1299.00 ; 1299.00 -> 1299.00
+    if "," in s and "." in s:
+        s = s.replace(".", "").replace(",", ".") if s.rfind(",") > s.rfind(".") else s.replace(",", "")
+    elif "," in s:
+        s = s.replace(",", ".")
+    m = re.search(r"\d+(\.\d+)?", s)
+    return float(m.group(0)) if m else None
+
+
+def iter_jsonld(soup):
+    for tag in soup.find_all("script", type="application/ld+json"):
+        try:
+            data = json.loads(tag.string or tag.get_text() or "")
+        except Exception:
+            continue
+        stack = [data]
+        while stack:
+            d = stack.pop()
+            if isinstance(d, list):
+                stack.extend(d)
+            elif isinstance(d, dict):
+                yield d
+                for k in ("@graph", "mainEntity", "itemListElement"):
+                    if k in d:
+                        stack.append(d[k])
+
+
+def is_type(d, name):
+    t = d.get("@type")
+    return t == name or (isinstance(t, list) and name in t)
+
+
+AVAIL = {
+    "instock": (True, "En stock"), "limitedavailability": (True, "Pocas unidades"),
+    "outofstock": (False, "Agotado"), "soldout": (False, "Agotado"),
+    "preorder": (True, "Reserva"), "backorder": (True, "Bajo pedido"),
+    "instoreonly": (False, "Solo en tienda"), "discontinued": (False, "Descatalogado"),
+}
+
+
+def parse_product(html, url):
+    soup = BeautifulSoup(html, "html.parser")
+    out = {"name": None, "image": None, "price": None, "regular": None,
+           "in_stock": None, "stock_text": None}
+    for d in iter_jsonld(soup):
+        if not (is_type(d, "Product") or is_type(d, "ProductGroup")):
+            continue
+        out["name"] = out["name"] or d.get("name")
+        img = d.get("image")
+        if isinstance(img, list) and img:
+            img = img[0]
+        if isinstance(img, dict):
+            img = img.get("url")
+        out["image"] = out["image"] or img
+        offers = d.get("offers") or (d.get("hasVariant") or [{}])[0].get("offers")
+        if isinstance(offers, list) and offers:
+            offers = offers[0]
+        if isinstance(offers, dict):
+            if is_type(offers, "AggregateOffer"):
+                p = to_num(offers.get("lowPrice") or offers.get("price"))
+            else:
+                p = to_num(offers.get("price"))
+            spec = offers.get("priceSpecification")
+            if p is None and spec:
+                specs = spec if isinstance(spec, list) else [spec]
+                for s in specs:
+                    if s.get("priceType", "").lower().endswith("strikethroughprice") or "ListPrice" in str(s.get("priceType", "")):
+                        out["regular"] = to_num(s.get("price"))
+                    elif p is None:
+                        p = to_num(s.get("price"))
+            if out["price"] is None:
+                out["price"] = p
+            av = str(offers.get("availability", "")).rsplit("/", 1)[-1].lower()
+            if av in AVAIL:
+                out["in_stock"], out["stock_text"] = AVAIL[av]
+        if out["price"] is not None:
+            break
+
+    def meta(*names):
+        for n in names:
+            t = soup.find("meta", attrs={"property": n}) or soup.find("meta", attrs={"name": n}) \
+                or soup.find("meta", attrs={"itemprop": n})
+            if t and t.get("content"):
+                return t["content"].strip()
+        return None
+
+    out["name"] = out["name"] or meta("og:title", "twitter:title") or (soup.title.string.strip() if soup.title and soup.title.string else None)
+    out["image"] = out["image"] or meta("og:image", "twitter:image")
+    if out["price"] is None:
+        out["price"] = to_num(meta("product:price:amount", "og:price:amount", "price"))
+    if out["regular"] is None:
+        out["regular"] = to_num(meta("product:original_price:amount", "og:original_price:amount"))
+    if out["in_stock"] is None:
+        av = (meta("product:availability", "og:availability", "availability") or "").lower().replace(" ", "")
+        for k, v in AVAIL.items():
+            if k in av:
+                out["in_stock"], out["stock_text"] = v
+                break
+
+    # Precio tachado típico (PrestaShop: Sklum, Themasie, Create, Decowood...)
+    if out["regular"] is None:
+        for sel in [".regular-price", ".old-price", ".price--old", "del", "s.price", ".product-discount .regular-price"]:
+            el = soup.select_one(sel)
+            if el:
+                v = to_num(el.get_text())
+                if v and out["price"] and v > out["price"]:
+                    out["regular"] = v
+                    break
+    # Pocas unidades
+    text = soup.get_text(" ", strip=True).lower()[:200000]
+    if out["in_stock"] and re.search(r"(últimas unidades|ultimas unidades|pocas unidades|quedan \d+ unidades|solo quedan)", text):
+        out["stock_text"] = "Pocas unidades"
+    if out["regular"] and out["price"] and out["regular"] <= out["price"]:
+        out["regular"] = None
+    if out["image"] and out["image"].startswith("//"):
+        out["image"] = "https:" + out["image"]
+    if out["name"]:
+        out["name"] = re.sub(r"\s*[|\-–]\s*(Sklum|SKLUM|Decowood|Homary|PcComponentes.*|Kave Home|IKEA).*$", "", out["name"]).strip()
+    return out
+
+
+def fetch(url):
+    r = requests.get(url, headers=HEADERS, timeout=30, allow_redirects=True)
+    if r.status_code in (401, 403, 429, 503):
+        raise RuntimeError(f"La tienda no deja leer el precio automáticamente (código {r.status_code})")
+    if r.status_code >= 400:
+        raise RuntimeError(f"La página no existe o ha cambiado (código {r.status_code})")
+    if "charset" not in r.headers.get("content-type", "").lower():
+        r.encoding = r.apparent_encoding
+    return r.text, r.url
+
+
+def fmt(n):
+    return f"{n:,.2f} €".replace(",", "X").replace(".", ",").replace("X", ".")
+
+
+def send_push(sub, payload):
+    from pywebpush import webpush, WebPushException
+    key = os.environ.get("VAPID_PRIVATE_KEY")
+    if not key:
+        return True
+    try:
+        webpush(
+            subscription_info={"endpoint": sub["endpoint"], "keys": {"p256dh": sub["p256dh"], "auth": sub["auth"]}},
+            data=json.dumps(payload),
+            vapid_private_key=key,
+            vapid_claims={"sub": os.environ.get("VAPID_SUBJECT", "mailto:avisos@example.com")},
+            ttl=86400,
+        )
+        return True
+    except WebPushException as e:
+        code = getattr(e.response, "status_code", None)
+        return code not in (404, 410)  # False = suscripción caducada
+
+
+def process(conn, item):
+    for k in ("current_price", "regular_price", "target_price", "noted_price"):
+        if item.get(k) is not None:
+            item[k] = float(item[k])
+    url = item["url"]
+    html, final_url = fetch(url)
+    data = parse_product(html, final_url)
+    price = data["price"]
+    changes = []
+    old = item["current_price"]
+    if price is not None and old is not None and abs(price - old) >= 0.01:
+        pct = (price - old) / old * 100 if old else 0
+        changes.append(("price_down" if price < old else "price_up", pct,
+                        f"{'⬇️ Ha bajado' if price < old else '⬆️ Ha subido'}: {item['name']}",
+                        f"De {fmt(old)} a {fmt(price)} ({pct:+.1f} %) en {item['store'] or ''}".strip()))
+    if price is not None and item["target_price"] and price <= float(item["target_price"]) and (old is None or old > float(item["target_price"])):
+        changes.append(("target", 100, f"🎯 Precio objetivo alcanzado: {item['name']}",
+                        f"Ahora cuesta {fmt(price)} (tu objetivo: {fmt(float(item['target_price']))})"))
+    if data["regular"] and not item["regular_price"] and old is not None:
+        dpct = (1 - price / data["regular"]) * 100 if price else 0
+        changes.append(("discount", 100, f"🏷️ Descuento activo: {item['name']}",
+                        f"{fmt(price)} en lugar de {fmt(data['regular'])} (−{dpct:.0f} %)"))
+    was_in = item["in_stock"]
+    if data["in_stock"] is False and was_in is not False and old is not None:
+        changes.append(("low_stock", 100, f"⚠️ Agotado: {item['name']}", f"{item['store'] or 'La tienda'} lo marca como agotado"))
+    elif data["stock_text"] == "Pocas unidades" and item["stock_text"] != "Pocas unidades" and old is not None:
+        changes.append(("low_stock", 100, f"⚠️ Quedan pocas unidades: {item['name']}", f"Precio actual {fmt(price) if price else '—'}"))
+    elif data["in_stock"] is True and was_in is False:
+        changes.append(("back_in_stock", 100, f"✅ Vuelve a haber stock: {item['name']}", f"Precio actual {fmt(price) if price else '—'}"))
+
+    with conn.cursor() as cur:
+        cur.execute(
+            """update items set current_price = coalesce(%s, current_price), regular_price = %s,
+                 in_stock = %s, stock_text = %s, image_url = coalesce(image_url, %s),
+                 name = case when name = '' or name = url then coalesce(%s, name) else name end,
+                 store = coalesce(store, %s), last_checked = now(), last_error = %s,
+                 fetch_requested = false
+               where id = %s""",
+            (price, data["regular"], data["in_stock"], data["stock_text"], data["image"], data["name"],
+             store_from_url(url), None if price is not None else "No se encontró el precio en la página", item["id"]))
+        cur.execute("insert into price_history(item_id, price, regular_price, in_stock) values (%s,%s,%s,%s)",
+                    (item["id"], price, data["regular"], data["in_stock"]))
+    return changes
+
+
+PREF_COL = {"price_down": "price_down", "price_up": "price_up", "low_stock": "low_stock",
+            "back_in_stock": "back_in_stock", "target": "target_reached", "discount": "discount"}
+
+
+def deliver(conn, item, changes):
+    if not changes or item["status"] != "pending":
+        return
+    with conn.cursor(row_factory=dict_row) as cur:
+        cur.execute("""select m.user_id, p.* from members m
+                       left join notification_prefs p on p.user_id = m.user_id
+                       where m.household_id = %s""", (item["household_id"],))
+        users = cur.fetchall()
+        order = {"target": 0, "price_down": 1, "price_up": 1, "discount": 2, "low_stock": 3, "back_in_stock": 3}
+        changes = sorted(changes, key=lambda c: order[c[0]])
+        for u in users:
+            sent_price = sent_stock = False
+            for kind, pct, title, body in changes:
+                is_stock = kind in ("low_stock", "back_in_stock")
+                if (is_stock and sent_stock) or (not is_stock and sent_price):
+                    continue
+                on = u.get(PREF_COL[kind])
+                if on is False:
+                    continue
+                if on is None and kind == "price_up":
+                    continue  # por defecto no avisamos de subidas
+                if kind in ("price_down", "price_up") and abs(pct) < float(u.get("min_change_pct") or 0):
+                    continue
+                if is_stock:
+                    sent_stock = True
+                else:
+                    sent_price = True
+                cur.execute("insert into notifications(household_id,user_id,item_id,kind,title,body) values (%s,%s,%s,%s,%s,%s)",
+                            (item["household_id"], u["user_id"], item["id"], kind, title, body))
+                cur.execute("select * from push_subscriptions where user_id=%s", (u["user_id"],))
+                for sub in cur.fetchall():
+                    payload = {"title": title, "body": body, "tag": f"{item['id']}-{kind}",
+                               "url": os.environ.get("APP_URL", "./") + f"#/item/{item['id']}",
+                               "image": item["image_url"]}
+                    if not send_push(sub, payload):
+                        cur.execute("delete from push_subscriptions where id=%s", (sub["id"],))
+
+
+def probe(urls):
+    for u in urls:
+        try:
+            html, final = fetch(u)
+            print(json.dumps({"url": u, **parse_product(html, final)}, ensure_ascii=False))
+        except Exception as e:
+            print(json.dumps({"url": u, "error": str(e)}, ensure_ascii=False))
+        time.sleep(2)
+
+
+def main():
+    if "--probe" in sys.argv:
+        return probe([a for a in sys.argv[1:] if a.startswith("http")])
+    pending_only = "--pending" in sys.argv
+    conn = psycopg.connect(os.environ["DATABASE_URL"], autocommit=True, prepare_threshold=None)
+    with conn.cursor(row_factory=dict_row) as cur:
+        q = "select * from items where url is not null and url <> '' and status <> 'discarded'"
+        if pending_only:
+            q += " and fetch_requested"
+        else:
+            q += " and status = 'pending'"
+        cur.execute(q + " order by store, created_at")
+        items = cur.fetchall()
+    print(f"Revisando {len(items)} muebles")
+    last_host = None
+    ok = fail = 0
+    for item in items:
+        host = urlparse(item["url"]).netloc
+        if host == last_host:
+            time.sleep(3)  # sin prisas con la misma tienda
+        last_host = host
+        try:
+            changes = process(conn, item)
+            deliver(conn, item, changes)
+            ok += 1
+            print(f"OK   {item['name'][:50]:50} {changes and [c[0] for c in changes] or ''}")
+        except Exception as e:
+            fail += 1
+            with conn.cursor() as cur:
+                cur.execute("update items set last_error=%s, last_checked=now(), fetch_requested=false where id=%s",
+                            (str(e)[:300], item["id"]))
+            print(f"FAIL {item['name'][:50]:50} {e}")
+    print(f"Hecho: {ok} bien, {fail} con error")
+
+
+if __name__ == "__main__":
+    main()

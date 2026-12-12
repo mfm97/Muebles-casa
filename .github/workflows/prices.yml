@@ -1,0 +1,39 @@
+name: Revisar precios
+on:
+  schedule:
+    - cron: '0 6 * * *'      # cada día, 7:00 en España (8:00 en verano)
+    - cron: '*/15 * * * *'   # muebles recién añadidos o "Revisar ahora"
+  workflow_dispatch:
+    inputs:
+      modo:
+        description: 'todos | pendientes'
+        default: todos
+permissions:
+  contents: read
+  actions: write
+concurrency: { group: prices, cancel-in-progress: false }
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.12', cache: pip, cache-dependency-path: scripts/requirements.txt }
+      - run: pip install -r scripts/requirements.txt
+      - name: Revisar
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          VAPID_PRIVATE_KEY: ${{ secrets.VAPID_PRIVATE_KEY }}
+          VAPID_SUBJECT: ${{ vars.VAPID_SUBJECT || 'mailto:avisos@muebles.app' }}
+          APP_URL: ${{ vars.APP_URL }}
+        run: |
+          if [ "${{ github.event.schedule }}" = "*/15 * * * *" ] || [ "${{ inputs.modo }}" = "pendientes" ]; then
+            python scripts/check_prices.py --pending
+          else
+            python scripts/check_prices.py
+          fi
+      - name: Mantener activa la revisión programada
+        if: github.event.schedule == '0 6 * * *'
+        env: { GH_TOKEN: '${{ github.token }}' }
+        run: gh api -X PUT "repos/${{ github.repository }}/actions/workflows/prices.yml/enable" || true
