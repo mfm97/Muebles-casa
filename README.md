@@ -11,9 +11,10 @@ precios que se revisan solos, avisos push configurables y control de lo gastado 
   preparar base de datos y probar la lectura de tiendas.
 
 ## Configuración (una sola vez)
-Variables del repositorio (Settings → Secrets and variables → Actions):
-- Variables: `SUPABASE_URL`, `SUPABASE_ANON_KEY`, `VAPID_PUBLIC_KEY`, `APP_URL`.
-- Secretos: `DATABASE_URL` (cadena "Session pooler" de Supabase), `VAPID_PRIVATE_KEY`.
+- Los datos públicos (URL de Supabase, clave publicable, clave pública VAPID) están en `web/.env.production`.
+- Secretos del repositorio (Settings → Secrets and variables → Actions): `DATABASE_URL` (cadena "Session pooler"
+  de Supabase) y `VAPID_PRIVATE_KEY`.
+- Settings → Pages → Source: "GitHub Actions".
 
 Sin Supabase configurado, la app arranca en "modo prueba" y guarda los datos solo en el móvil.
 
