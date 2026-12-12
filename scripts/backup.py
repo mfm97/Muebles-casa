@@ -1,7 +1,7 @@
 """Copia de seguridad: todos los datos de la app (y, si hay clave, los archivos de tickets y fotos) en una carpeta.
 
 Uso: python scripts/backup.py <carpeta_destino>
-Necesita DATABASE_URL. Con SUPABASE_URL y SUPABASE_SECRET_KEY descarga además los archivos guardados.
+Necesita DATABASE_URL. Con SUPABASE_URL y SUPABASE_SECRET_KEY descarga además los archivos guardados (tickets y fotos).
 """
 import datetime
 import json
