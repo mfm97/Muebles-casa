@@ -1,5 +1,6 @@
 import { Header, go, Empty, Icon, ProductCard, Collage, Meter } from '../ui'
 import { eur, paid, linePrice, pendingPlan, changePct, discountPct, ago } from '../util'
+import { describe } from './Alerts'
 
 const SHADES = ['var(--lime)', '#9fbf3a', '#6e8a24', '#c9c4b8', '#a39d90', '#7d776b', '#5a554b', '#e8e2d0', '#d0c8b0']
 
@@ -16,7 +17,9 @@ export default function Home({ data, household, user }) {
   const deals = items.filter(i => i.status === 'pending' && deal(i) >= 1).sort((a, b) => deal(b) - deal(a)).slice(0, 10)
   const recent = [...items].filter(i => i.status === 'pending').sort((a, b) => (b.created_at || '').localeCompare(a.created_at || '')).slice(0, 8)
   const me = data.members.find(m => m.user_id === user.id)
-  const unread = data.notifications.filter(n => !n.read).length
+  const seen = localStorage.getItem('novedadesVistas') || ''
+  const news = (data.activity || []).filter(a => a.actor !== user.id && a.updated_at > seen)
+  const unread = data.notifications.filter(n => !n.read).length + news.length
   const lastCheck = items.map(i => i.last_checked).filter(Boolean).sort().pop()
   const total = spent + pendingTotal
   const roomSpent = rooms.map((r, k) => ({ r, k, v: bought.filter(i => i.room_id === r.id).reduce((s, i) => s + paid(i), 0) })).filter(x => x.v > 0)
@@ -63,6 +66,14 @@ export default function Home({ data, household, user }) {
           <div className="sec"><h3>Han bajado</h3><a href="#/lista/ofertas">Ver todo</a></div>
           <div className="rail">{deals.map(i => <ProductCard key={i.id} it={i} sub={i.store} />)}</div>
         </>)}
+
+        {news.length > 0 && (
+          <button className="newsbar" onClick={() => go('/avisos?tab=novedades')}>
+            <span className="avatar sm">{(data.members.find(m => m.user_id === news[0].actor)?.display_name || '?')[0].toUpperCase()}</span>
+            <span><b>{news.length} {news.length === 1 ? 'novedad' : 'novedades'}</b><small>{describe(news[0], data.members.find(m => m.user_id === news[0].actor)?.display_name || 'Tu pareja')}</small></span>
+            <Icon n="back" style={{ transform: 'rotate(180deg)', width: 18 }} />
+          </button>
+        )}
 
         <div className="sec"><h3>Estancias</h3><a href="#/estancias">Ver todas</a></div>
         <div className="rgrid">

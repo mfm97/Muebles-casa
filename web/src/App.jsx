@@ -44,7 +44,7 @@ export default function App() {
     if (db.DEMO || !user) return
     let t
     const ch = db.supabase.channel('casa')
-    for (const table of ['items', 'rooms', 'lists', 'households', 'members', 'notifications', 'spaces', 'coupons'])
+    for (const table of ['items', 'rooms', 'lists', 'households', 'members', 'notifications', 'spaces', 'coupons', 'activity'])
       ch.on('postgres_changes', { event: '*', schema: 'public', table }, () => { clearTimeout(t); t = setTimeout(reload, 400) })
     ch.subscribe()
     return () => { clearTimeout(t); db.supabase.removeChannel(ch) }
@@ -94,7 +94,8 @@ export default function App() {
     case 'avisos': screen = <Alerts {...props} />; tab = ''; break
     default: screen = <Home {...props} />
   }
-  const unread = data.notifications.filter(n => !n.read).length
+  const seen = localStorage.getItem('novedadesVistas') || ''
+  const unread = data.notifications.filter(n => !n.read).length + (data.activity || []).filter(a => a.actor !== user.id && a.updated_at > seen).length
   const tabs = [['', 'home', 'Inicio'], ['estancias', 'rooms', 'Estancias'], null, ['listas', 'list', 'Listas'], ['gastos', 'euro', 'Gastos']]
   const hideNav = ['nuevo', 'editar', 'item', 'varios'].includes(route)
   return (

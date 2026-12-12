@@ -45,6 +45,7 @@ export default function ItemDetail({ data, api, id }) {
       <div className="detail-img"><Photo src={it.image_url} alt={it.name} size={null} /></div>
       <p className="eyebrow" style={{ marginTop: 18 }}>{[room?.name || 'Sin estancia', list?.name, it.store].filter(Boolean).join(' · ')}</p>
       <h1 className="title" style={{ marginTop: 0 }}>{it.name}</h1>
+      {it.variant && <p className="muted" style={{ margin: '0 0 4px' }}>Opción: {it.variant}</p>}
 
       {it.status === 'bought' ? (
         <section className="card">

@@ -72,6 +72,8 @@ export default function BulkAdd({ data, api }) {
       if (r.price != null) patch.current_price = r.price
       if (r.price != null && it.noted_price == null) patch.noted_price = r.price
       if (r.name && (!it.name || it.name === nameFromUrl(it.url))) patch.name = r.name
+      if (r.dims) for (const k of ['width', 'depth', 'height']) if (r.dims[k] != null) patch[k] = r.dims[k]
+      if (r.variant?.label) patch.variant = r.variant.label
       if (Object.keys(patch).length) await api.save('items', it.id, patch).catch(() => {})
       created[k] = { ...it, ...patch, state: r.error || r.price == null ? 'partial' : 'ok' }; setRows([...created])
     }

@@ -110,7 +110,10 @@ def parse_product(html, url):
         out["image"] = out["image"] or img
         offers = d.get("offers") or (d.get("hasVariant") or [{}])[0].get("offers")
         if isinstance(offers, list) and offers:
-            offers = offers[0]
+            # Si hay varias opciones (tamaños, colores), la del enlace guardado
+            want = re.search(r"id_c=(\d+)", url or "")
+            match = [o for o in offers if isinstance(o, dict) and want and f"id_c={want.group(1)}" in str(o.get("url", ""))]
+            offers = match[0] if match else offers[0]
         if isinstance(offers, dict):
             if is_type(offers, "AggregateOffer"):
                 p = to_num(offers.get("lowPrice") or offers.get("price"))
@@ -218,7 +221,7 @@ def process(conn, item):
             item[k] = float(item[k])
     url = item["url"]
     html, final_url = fetch(url)
-    data = parse_product(html, final_url)
+    data = parse_product(html, url)
     price = data["price"]
     changes = []
     old = item["current_price"]

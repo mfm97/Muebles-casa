@@ -1,5 +1,7 @@
 // Capa de datos: Supabase si está configurado; si no, modo demo en este dispositivo.
 import { createClient } from '@supabase/supabase-js'
+import { parseProduct, toNum } from './parse'
+export { toNum }
 
 const URL_ = import.meta.env.VITE_SUPABASE_URL
 const KEY = import.meta.env.VITE_SUPABASE_ANON_KEY
@@ -7,7 +9,7 @@ let VAPID_PUBLIC = import.meta.env.VITE_VAPID_PUBLIC_KEY
 export const DEMO = !URL_ || !KEY
 export const supabase = DEMO ? null : createClient(URL_, KEY)
 
-const TABLES = ['households', 'members', 'rooms', 'lists', 'items', 'notification_prefs', 'notifications', 'spaces', 'coupons']
+const TABLES = ['households', 'members', 'rooms', 'lists', 'items', 'notification_prefs', 'notifications', 'spaces', 'coupons', 'activity']
 const uid = () => (crypto.randomUUID ? crypto.randomUUID() : Math.random().toString(36).slice(2) + Date.now())
 
 // ---------- Modo demo (localStorage) ----------
@@ -78,6 +80,7 @@ export async function loadAll(user) {
   await Promise.all(TABLES.map(async t => {
     let q = supabase.from(t).select('*')
     if (t === 'notifications') q = q.order('created_at', { ascending: false }).limit(100)
+    if (t === 'activity') q = q.order('updated_at', { ascending: false }).limit(150)
     const { data, error } = await q
     if (error) throw error
     out[t] = data
@@ -226,29 +229,27 @@ export async function disablePush() {
   }
 }
 
-// Lee nombre, foto y precio de un enlace al momento (desde el servidor de la base de datos)
+// Lee nombre, foto, precio, medidas y opciones de un enlace al momento (la página la descarga el servidor)
 export async function previewUrl(url) {
-  if (DEMO) return {}
+  if (DEMO) {
+    // Modo prueba: solo páginas locales (para probar la lectura sin servidor)
+    if (!/^http:\/\/127\.0\.0\.1/.test(url)) return { variants: [] }
+    try { const html = await (await fetch(url)).text(); return parseProduct(html, url) } catch { return { variants: [] } }
+  }
   const { data, error } = await supabase.rpc('preview_url', { p_url: url })
-  if (error) return { error: error.message }
+  if (error) return { error: error.message, variants: [] }
   const r = data || {}
+  if (r.html) {
+    const p = parseProduct(r.html, url)
+    return { ...p, name: p.name ? cleanName(p.name) : null, error: p.price == null && r.error ? r.error : null }
+  }
   return {
     name: r.name ? cleanName(r.name) : null,
     image: r.image ? (r.image.startsWith('//') ? 'https:' + r.image : r.image) : null,
-    price: toNum(r.price),
-    in_stock: r.availability ? !/outofstock|soldout|discontinued/.test(r.availability) : null,
-    error: r.error,
+    price: toNum(r.price), in_stock: r.availability ? !/outofstock|soldout|discontinued/.test(r.availability) : null,
+    error: r.error, variants: [], dims: null,
   }
 }
 function cleanName(n) {
   return n.replace(/&amp;/g, '&').replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/\s*[|\-–]\s*(SKLUM|Sklum|Decowood|Homary|PcComponentes|Kave Home|IKEA|Themasie|Create)[^|]*$/i, '').trim()
-}
-export function toNum(v) {
-  if (v == null || v === '') return null
-  if (typeof v === 'number') return v
-  let s = String(v).replace(/[^\d.,]/g, '')
-  if (s.includes(',') && s.includes('.')) s = s.lastIndexOf(',') > s.lastIndexOf('.') ? s.replace(/\./g, '').replace(',', '.') : s.replace(/,/g, '')
-  else if (s.includes(',')) s = s.replace(',', '.')
-  const n = parseFloat(s)
-  return isNaN(n) ? null : n
 }

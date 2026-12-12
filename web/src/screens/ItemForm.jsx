@@ -20,8 +20,11 @@ export default function ItemForm({ data, api, household, id, params }) {
   const [more, setMore] = useState(!!it)
   const [err, setErr] = useState(null)
   const [saved, setSaved] = useState(0)
+  const [variants, setVariants] = useState([])
+  const [showAllV, setShowAllV] = useState(false)
   const nameTouched = useRef(!!it)
   const lastRead = useRef(it?.url || null)
+  const timer = useRef(null)
   const set = (k, v) => setF(p => ({ ...p, [k]: v }))
   const rooms = [...data.rooms].sort((a, b) => a.position - b.position)
   const spaces = (data.spaces || []).filter(sp => sp.room_id === f.room_id)
@@ -36,27 +39,45 @@ export default function ItemForm({ data, api, household, id, params }) {
     const r = await db.previewUrl(url)
     setReading(false)
     if (lastRead.current !== url) return
+    setVariants(r.variants || [])
+    setShowAllV(false)
     setF(p => ({
       ...p,
       name: !nameTouched.current && r.name ? r.name : p.name,
       image_url: r.image || p.image_url,
       noted_price: r.price != null ? r.price : p.noted_price,
       current_price_preview: r.price,
+      variant: r.variant?.label || null,
+      ...dimsPatch(p, r.dims),
     }))
+    if (r.dims) setMore(true)
     if (r.error) setReadMsg(r.error + '. Pon el precio a mano; lo seguiremos intentando cada día.')
     else if (r.price == null && !r.image) setReadMsg('No hemos encontrado los datos en esa página. Complétalos a mano.')
     else if (r.price == null) setReadMsg('Foto y nombre listos; el precio no aparece en la página.')
   }
 
-  function onUrl(v) {
+  // Rellena las medidas leídas si no las has escrito tú
+  const dimsPatch = (p, d) => {
+    if (!d) return {}
+    const out = {}
+    for (const k of ['width', 'depth', 'height']) if (d[k] != null && (p[k] === '' || p[k] == null || p.dimsAuto)) out[k] = d[k]
+    return Object.keys(out).length ? { ...out, dimsAuto: true, dimsNote: d.widthMax ? `Extensible hasta ${d.widthMax} cm de ancho` : null } : {}
+  }
+  function pickVariant(v) {
+    setF(p => ({ ...p, variant: v.label, url: v.url || p.url, noted_price: v.price ?? p.noted_price, current_price_preview: v.price, ...dimsPatch({ ...p, dimsAuto: true }, v.dims) }))
+    if (v.url) lastRead.current = v.url
+  }
+
+  function onUrl(v, now) {
     const url = firstUrl(v) || v
     setF(p => ({ ...p, url, store: firstUrl(v) ? storeFromUrl(url) : p.store, name: !nameTouched.current && firstUrl(v) ? (p.name || nameFromUrl(url)) : p.name }))
-    if (firstUrl(v)) read(url)
+    clearTimeout(timer.current)
+    if (firstUrl(v)) { if (now) read(url); else timer.current = setTimeout(() => read(url), 700) }
   }
-  useEffect(() => { const u = params.get('url'); if (u && !it) onUrl(u) }, []) // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { const u = params.get('url'); if (u && !it) onUrl(u, true) }, []) // eslint-disable-line react-hooks/exhaustive-deps
 
   async function pasteClipboard() {
-    try { const t = await navigator.clipboard.readText(); if (firstUrl(t)) onUrl(t); else setReadMsg('No hay ningún enlace copiado.') }
+    try { const t = await navigator.clipboard.readText(); if (firstUrl(t)) onUrl(t, true); else setReadMsg('No hay ningún enlace copiado.') }
     catch { setReadMsg('Mantén pulsado el campo y elige "Pegar".') }
   }
   async function photo(e) {
@@ -75,6 +96,7 @@ export default function ItemForm({ data, api, household, id, params }) {
       priority: Number(f.priority), option_group: f.option_group?.trim() || null, target_price: num(f.target_price),
       notes: f.notes?.trim() || null, image_url: f.image_url || null,
       width: num(f.width), depth: num(f.depth), height: num(f.height), space_id: f.space_id || null,
+      variant: f.variant || null,
     }
     if (!it && f.bought) Object.assign(row, { status: 'bought', bought_price: num(f.bought_price) ?? num(f.noted_price), bought_at: f.bought_at || null })
     if (url && (!it || it.url !== url)) Object.assign(row, { fetch_requested: true, last_error: null, current_price: f.current_price_preview ?? null, regular_price: null })
@@ -98,7 +120,7 @@ export default function ItemForm({ data, api, household, id, params }) {
       <form className="form" onSubmit={e => { e.preventDefault(); save(false) }}>
         <div className="lbl">Enlace de la tienda
           <div className="paste">
-            <input type="url" inputMode="url" value={f.url || ''} onChange={e => onUrl(e.target.value)} onPaste={e => { const t = e.clipboardData.getData('text'); if (firstUrl(t)) { e.preventDefault(); onUrl(t) } }} placeholder="Pega aquí el enlace" />
+            <input type="url" inputMode="url" value={f.url || ''} onChange={e => onUrl(e.target.value)} onPaste={e => { const t = e.clipboardData.getData('text'); if (firstUrl(t)) { e.preventDefault(); onUrl(t, true) } }} placeholder="Pega aquí el enlace" />
             {!f.url && <button type="button" className="btn" onClick={pasteClipboard}><Icon n="clip" />Pegar</button>}
           </div>
         </div>
@@ -115,6 +137,20 @@ export default function ItemForm({ data, api, household, id, params }) {
           </div>
         )}
         {readMsg && <p className="tiny muted" style={{ margin: 0 }}>{readMsg}</p>}
+        {variants.length > 1 && (
+          <div className="card" style={{ margin: 0, padding: 14 }}>
+            <p className="eyebrow">Esta web tiene {variants.length} opciones: elige la vuestra</p>
+            <div className="variants">
+              {(showAllV ? variants : variants.slice(0, 6)).map(v => (
+                <button type="button" key={v.id} className={'variant' + (f.variant === v.label ? ' on' : '')} onClick={() => pickVariant(v)}>
+                  <span><b>{v.label}</b>{v.dims && <small>{dimsText(v.dims)}{v.dims.widthMax ? ` (hasta ${v.dims.widthMax})` : ''}</small>}{v.in_stock === false && <small className="up">Agotado</small>}</span>
+                  <em>{eur(v.price)}</em>
+                </button>
+              ))}
+            </div>
+            {variants.length > 6 && !showAllV && <button type="button" className="link" onClick={() => setShowAllV(true)}>Ver las {variants.length} opciones</button>}
+          </div>
+        )}
 
         {!it && (
           <div className="seg" style={{ margin: 0 }}>
@@ -132,11 +168,11 @@ export default function ItemForm({ data, api, household, id, params }) {
         )}
         {spaces.length > 0 && <div className="lbl">¿Para qué hueco?<Chips value={f.space_id || ''} onChange={v => set('space_id', v)} options={[['', 'Ninguno'], ...spaces.map(sp => [sp.id, sp.name + (dimsText(sp) ? ' · ' + dimsText(sp) : '')])]} /></div>}
         {(spaces.length > 0 || more) && (
-          <div className="lbl">Medidas del mueble (cm)
+          <div className="lbl">Medidas del mueble (cm){f.dimsAuto && <small style={{ fontWeight: 400 }}>Leídas de la web{f.variant ? ` para «${f.variant}»` : ''}. Revísalas por si acaso.{f.dimsNote ? ' ' + f.dimsNote + '.' : ''}</small>}
             <div className="three">
-              <label>Ancho<input type="number" inputMode="decimal" value={f.width ?? ''} onChange={e => set('width', e.target.value)} /></label>
-              <label>Fondo<input type="number" inputMode="decimal" value={f.depth ?? ''} onChange={e => set('depth', e.target.value)} /></label>
-              <label>Alto<input type="number" inputMode="decimal" value={f.height ?? ''} onChange={e => set('height', e.target.value)} /></label>
+              <label>Ancho<input type="number" inputMode="decimal" value={f.width ?? ''} onChange={e => setF(p => ({ ...p, width: e.target.value, dimsAuto: false }))} /></label>
+              <label>Fondo<input type="number" inputMode="decimal" value={f.depth ?? ''} onChange={e => setF(p => ({ ...p, depth: e.target.value, dimsAuto: false }))} /></label>
+              <label>Alto<input type="number" inputMode="decimal" value={f.height ?? ''} onChange={e => setF(p => ({ ...p, height: e.target.value, dimsAuto: false }))} /></label>
             </div>
           </div>
         )}

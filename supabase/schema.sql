@@ -1,4 +1,4 @@
--- Esquema de la app de muebles. Idempotente: se puede ejecutar varias veces. (v6)
+-- Esquema de la app de muebles. Idempotente: se puede ejecutar varias veces. (v7)
 
 create extension if not exists pgcrypto;
 
@@ -290,7 +290,7 @@ begin
   if res.status >= 400 then
     return jsonb_build_object('error', 'La tienda no deja leerlo (' || res.status || ')', 'status', res.status);
   end if;
-  return public.parse_product_html(res.content) || jsonb_build_object('status', res.status);
+  return public.parse_product_html(res.content) || jsonb_build_object('status', res.status, 'html', left(res.content, 1500000));
 exception when others then
   return jsonb_build_object('error', 'No se pudo abrir el enlace');
 end $$;
@@ -416,3 +416,5 @@ do $$ begin
     alter publication supabase_realtime add table public.activity;
   end if;
 end $$;
+
+alter table public.items add column if not exists variant text;

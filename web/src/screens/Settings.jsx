@@ -4,7 +4,7 @@ import { Header, Toggle, go, Icon } from '../ui'
 import seed from '../seed.json'
 import { storeFromUrl } from '../util'
 
-const DEF = { price_down: true, price_up: false, discount: true, target_reached: true, low_stock: true, back_in_stock: true, min_change_pct: 0 }
+const DEF = { partner_activity: true, price_down: true, price_up: false, discount: true, target_reached: true, low_stock: true, back_in_stock: true, min_change_pct: 0 }
 
 export default function Settings({ data, api, user, household }) {
   const prefs = { ...DEF, ...(data.notification_prefs.find(p => p.user_id === user.id) || {}) }
@@ -49,6 +49,7 @@ export default function Settings({ data, api, user, household }) {
         <Toggle label="Recibir avisos en este móvil" hint={support || (push ? 'Activado' : 'Desactivado')} checked={push} disabled={!!support || busy || push === null} onChange={togglePush} />
         {pushMsg && <p className="tiny">{pushMsg}</p>}
         <p className="muted tiny">Avísame cuando…</p>
+        <Toggle label="Mi pareja añada, compre o cambie algo" hint="Agrupado: un aviso con todo lo nuevo" checked={prefs.partner_activity} onChange={v => api.savePrefs({ partner_activity: v })} />
         <Toggle label="Baje el precio de un mueble" checked={prefs.price_down} onChange={v => api.savePrefs({ price_down: v })} />
         <Toggle label="Suba el precio de un mueble" checked={prefs.price_up} onChange={v => api.savePrefs({ price_up: v })} />
         <Toggle label="Aparezca un descuento en la tienda" checked={prefs.discount} onChange={v => api.savePrefs({ discount: v })} />
