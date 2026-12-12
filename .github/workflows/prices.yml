@@ -1,5 +1,8 @@
 name: Revisar precios
 on:
+  push:
+    branches: [main]
+    paths: ['scripts/**']
   schedule:
     - cron: '0 6 * * *'      # cada día, 7:00 en España (8:00 en verano)
     - cron: '*/15 * * * *'   # muebles recién añadidos o "Revisar ahora"
@@ -28,7 +31,7 @@ jobs:
           VAPID_SUBJECT: ${{ vars.VAPID_SUBJECT || 'mailto:avisos@muebles.app' }}
           APP_URL: ${{ vars.APP_URL || 'https://mfm97.github.io/Muebles-casa/' }}
         run: |
-          if [ "${{ github.event.schedule }}" = "*/15 * * * *" ] || [ "${{ inputs.modo }}" = "pendientes" ]; then
+          if [ "${{ github.event.schedule }}" = "*/15 * * * *" ] || [ "${{ inputs.modo }}" = "pendientes" ] || [ "${{ github.event_name }}" = "push" ]; then
             python scripts/check_prices.py --pending
           else
             python scripts/check_prices.py
