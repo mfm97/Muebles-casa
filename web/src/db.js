@@ -3,7 +3,7 @@ import { createClient } from '@supabase/supabase-js'
 
 const URL_ = import.meta.env.VITE_SUPABASE_URL
 const KEY = import.meta.env.VITE_SUPABASE_ANON_KEY
-export const VAPID_PUBLIC = import.meta.env.VITE_VAPID_PUBLIC_KEY
+let VAPID_PUBLIC = import.meta.env.VITE_VAPID_PUBLIC_KEY
 export const DEMO = !URL_ || !KEY
 export const supabase = DEMO ? null : createClient(URL_, KEY)
 
@@ -189,7 +189,7 @@ export function pushSupport() {
     const ios = /iPhone|iPad/.test(navigator.userAgent)
     return ios ? 'En iPhone, primero añade la app a la pantalla de inicio (Compartir → Añadir a pantalla de inicio) y ábrela desde ahí.' : 'Este navegador no admite notificaciones.'
   }
-  if (DEMO || !VAPID_PUBLIC) return 'Las notificaciones se activarán cuando la app esté conectada a vuestra base de datos.'
+  if (DEMO) return 'Las notificaciones se activarán cuando la app esté conectada a vuestra base de datos.'
   return null
 }
 
@@ -203,6 +203,11 @@ export async function enablePush(user) {
   const why = pushSupport(); if (why) throw new Error(why)
   const perm = await Notification.requestPermission()
   if (perm !== 'granted') throw new Error('Has denegado los permisos. Actívalos en los ajustes del navegador.')
+  if (!VAPID_PUBLIC) {
+    const { data } = await supabase.rpc('vapid_public_key')
+    VAPID_PUBLIC = data
+    if (!VAPID_PUBLIC) throw new Error('Los avisos aún se están configurando. Prueba en unos minutos.')
+  }
   const reg = await navigator.serviceWorker.ready
   const sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64ToBytes(VAPID_PUBLIC) })
   const j = sub.toJSON()

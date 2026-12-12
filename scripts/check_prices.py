@@ -190,9 +190,12 @@ def fmt(n):
     return f"{n:,.2f} €".replace(",", "X").replace(".", ",").replace("X", ".")
 
 
+VAPID_KEY = os.environ.get("VAPID_PRIVATE_KEY")
+
+
 def send_push(sub, payload):
     from pywebpush import webpush, WebPushException
-    key = os.environ.get("VAPID_PRIVATE_KEY")
+    key = VAPID_KEY
     if not key:
         return True
     try:
@@ -310,7 +313,14 @@ def main():
     if "--probe" in sys.argv:
         return probe([a for a in sys.argv[1:] if a.startswith("http")])
     pending_only = "--pending" in sys.argv
+    global VAPID_KEY
     conn = psycopg.connect(os.environ["DATABASE_URL"], autocommit=True, prepare_threshold=None)
+    if not VAPID_KEY:
+        try:
+            row = conn.execute("select value from app_config where key = 'vapid_private'").fetchone()
+            VAPID_KEY = row[0] if row else None
+        except Exception:
+            VAPID_KEY = None
     with conn.cursor(row_factory=dict_row) as cur:
         q = "select * from items where url is not null and url <> '' and status <> 'discarded'"
         if pending_only:

@@ -203,3 +203,25 @@ drop policy if exists fotos_ins on storage.objects;
 create policy fotos_ins on storage.objects for insert to authenticated with check (bucket_id = 'fotos');
 drop policy if exists fotos_del on storage.objects;
 create policy fotos_del on storage.objects for delete to authenticated using (bucket_id = 'fotos' and owner = auth.uid());
+
+-- Configuración interna (claves de avisos). Sin políticas: solo accesible desde el servidor.
+create table if not exists public.app_config (key text primary key, value text not null);
+alter table public.app_config enable row level security;
+create or replace function public.vapid_public_key() returns text
+language sql security definer stable set search_path = public as $$
+  select value from public.app_config where key = 'vapid_public';
+$$;
+grant execute on function public.vapid_public_key() to anon, authenticated;
+
+-- Cambios en tiempo real entre los móviles de la casa
+do $$
+declare t text;
+begin
+  if exists (select 1 from pg_publication where pubname = 'supabase_realtime') then
+    foreach t in array array['items','rooms','lists','households','members','notifications'] loop
+      if not exists (select 1 from pg_publication_tables where pubname = 'supabase_realtime' and schemaname = 'public' and tablename = t) then
+        execute format('alter publication supabase_realtime add table public.%I', t);
+      end if;
+    end loop;
+  end if;
+end $$;

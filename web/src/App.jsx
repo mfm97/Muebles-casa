@@ -37,6 +37,16 @@ export default function App() {
     try { setData(await db.loadAll(user)); setErr(null) } catch (e) { setErr(e.message) }
   }, [user])
   useEffect(() => { setData(null); reload() }, [reload])
+  // Tiempo real: si la otra persona cambia algo, se recarga al momento
+  useEffect(() => {
+    if (db.DEMO || !user) return
+    let t
+    const ch = db.supabase.channel('casa')
+    for (const table of ['items', 'rooms', 'lists', 'households', 'members', 'notifications'])
+      ch.on('postgres_changes', { event: '*', schema: 'public', table }, () => { clearTimeout(t); t = setTimeout(reload, 400) })
+    ch.subscribe()
+    return () => { clearTimeout(t); db.supabase.removeChannel(ch) }
+  }, [user, reload])
   useEffect(() => {
     const f = () => document.visibilityState === 'visible' && reload()
     document.addEventListener('visibilitychange', f); return () => document.removeEventListener('visibilitychange', f)
