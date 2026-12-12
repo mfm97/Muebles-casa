@@ -213,6 +213,9 @@ def send_push(sub, payload):
     except WebPushException as e:
         code = getattr(e.response, "status_code", None)
         return code not in (404, 410)  # False = suscripción caducada
+    except Exception as e:  # un móvil sin conexión no debe frenar los demás avisos
+        print(f"Aviso no enviado: {e}")
+        return True
 
 
 def process(conn, item):
@@ -237,6 +240,9 @@ def process(conn, item):
         dpct = (1 - price / data["regular"]) * 100 if price else 0
         changes.append(("discount", 100, f"🏷️ Descuento activo: {item['name']}",
                         f"{fmt(price)} en lugar de {fmt(data['regular'])} (−{dpct:.0f} %)"))
+    if price is None and (item.get("fail_count") or 0) + 1 == 2 and item["current_price"] is not None:
+        changes.append(("link_problem", 100, f"🔗 Revisa el enlace: {item['name']}",
+                        f"Ya no encontramos el precio en la página de {item['store'] or 'la tienda'}. Puede que el producto se haya retirado o el enlace haya cambiado."))
     was_in = item["in_stock"]
     if data["in_stock"] is False and was_in is not False and old is not None:
         changes.append(("low_stock", 100, f"⚠️ Agotado: {item['name']}", f"{item['store'] or 'La tienda'} lo marca como agotado"))
@@ -251,17 +257,19 @@ def process(conn, item):
                  in_stock = %s, stock_text = %s, image_url = coalesce(image_url, %s),
                  name = case when name = '' or name = url then coalesce(%s, name) else name end,
                  store = coalesce(store, %s), last_checked = now(), last_error = %s,
-                 fetch_requested = false
+                 fetch_requested = false, link_status = %s, fail_count = %s
                where id = %s""",
             (price, data["regular"], data["in_stock"], data["stock_text"], data["image"], data["name"],
-             store_from_url(url), None if price is not None else "No se encontró el precio en la página", item["id"]))
+             store_from_url(url), None if price is not None else "No se encontró el precio en la página",
+             "ok" if price is not None else "no_price", 0 if price is not None else (item.get("fail_count") or 0) + 1, item["id"]))
         cur.execute("insert into price_history(item_id, price, regular_price, in_stock) values (%s,%s,%s,%s)",
                     (item["id"], price, data["regular"], data["in_stock"]))
     return changes, price is not None
 
 
 PREF_COL = {"price_down": "price_down", "price_up": "price_up", "low_stock": "low_stock",
-            "back_in_stock": "back_in_stock", "target": "target_reached", "discount": "discount"}
+            "back_in_stock": "back_in_stock", "target": "target_reached", "discount": "discount",
+            "link_problem": "link_problem"}
 
 
 def deliver(conn, item, changes):
@@ -272,12 +280,12 @@ def deliver(conn, item, changes):
                        left join notification_prefs p on p.user_id = m.user_id
                        where m.household_id = %s""", (item["household_id"],))
         users = cur.fetchall()
-        order = {"target": 0, "price_down": 1, "price_up": 1, "discount": 2, "low_stock": 3, "back_in_stock": 3}
+        order = {"target": 0, "price_down": 1, "price_up": 1, "discount": 2, "low_stock": 3, "back_in_stock": 3, "link_problem": 4}
         changes = sorted(changes, key=lambda c: order[c[0]])
         for u in users:
             sent_price = sent_stock = False
             for kind, pct, title, body in changes:
-                is_stock = kind in ("low_stock", "back_in_stock")
+                is_stock = kind in ("low_stock", "back_in_stock", "link_problem")
                 if (is_stock and sent_stock) or (not is_stock and sent_price):
                     continue
                 on = u.get(PREF_COL[kind])
@@ -413,9 +421,20 @@ def main():
             st = by_store.setdefault(store_from_url(item["url"]), [0, 0, ""])
             st[1] += 1
             st[2] = str(e)[:80]
+            msg = str(e)
+            status = "blocked" if "no deja leer" in msg else "gone" if "no existe" in msg else "error"
+            n = (item.get("fail_count") or 0) + 1
             with conn.cursor() as cur:
-                cur.execute("update items set last_error=%s, last_checked=now(), fetch_requested=false where id=%s",
-                            (str(e)[:300], item["id"]))
+                cur.execute("update items set last_error=%s, last_checked=now(), fetch_requested=false, link_status=%s, fail_count=%s where id=%s",
+                            (msg[:300], status, n, item["id"]))
+            # Avisar una sola vez: enlace roto al momento; otros fallos si se repiten (no por un corte puntual)
+            if status != "blocked" and n == (1 if status == "gone" else 3):
+                body = ("La página ya no existe en la tienda. Puede que hayan retirado el producto o cambiado el enlace."
+                        if status == "gone" else "No conseguimos abrir la página desde hace varias revisiones.")
+                try:
+                    deliver(conn, item, [("link_problem", 100, f"🔗 Enlace roto: {item['name']}", body)])
+                except Exception as e2:
+                    print(f"No se pudo avisar: {e2}")
             print(f"FAIL {item['name'][:50]:50} {e}")
     print(f"Hecho: {ok} bien, {fail} con error")
     if items:
