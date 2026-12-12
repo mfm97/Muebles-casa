@@ -220,3 +220,4 @@ button,a,label,input,select,textarea{touch-action:manipulation}
 .rcpt-open{flex:1;display:flex;align-items:center;gap:12px;background:none;border:0;padding:10px 0;font:inherit;color:inherit;text-align:left}
 .icon-btn.sm{width:36px;height:36px;flex:none}
 .btn.disabled{opacity:.6;pointer-events:none}
+.clear-all{margin:14px auto 0;display:flex}
