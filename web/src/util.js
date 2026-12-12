@@ -111,3 +111,14 @@ export function warrantyEnd(it) {
   const d = new Date(it.bought_at); d.setFullYear(d.getFullYear() + 3); return d.toISOString().slice(0, 10)
 }
 export const paidText = (it, eur) => it.gift ? 'Regalo' : eur(paid(it))
+
+// ¿Pasa algo con el enlace de este mueble? (para avisar en la app)
+export function linkIssue(it) {
+  if (it.status !== 'pending' || !it.url) return null
+  if (it.link_status === 'gone') return { kind: 'problem', text: 'Enlace roto: la página ya no existe en la tienda. Puede que lo hayan retirado o cambiado de enlace.' }
+  if (it.link_status === 'no_price' && it.fail_count >= 2) return { kind: 'problem', text: 'Ya no encontramos el precio en la página. Puede que el producto ya no esté a la venta o que el enlace haya cambiado.' }
+  if (it.link_status === 'error' && it.fail_count >= 3) return { kind: 'problem', text: 'Hace días que no conseguimos abrir la página de la tienda.' }
+  if (it.in_stock === false) return { kind: 'problem', text: 'La tienda lo marca como agotado o no disponible.' }
+  if (it.link_status === 'blocked') return { kind: 'manual', text: 'Esta tienda no deja que ninguna app lea sus precios. Apuntad el precio a mano de vez en cuando: cada precio que apuntéis cuenta para el gráfico y la tendencia.' }
+  return null
+}

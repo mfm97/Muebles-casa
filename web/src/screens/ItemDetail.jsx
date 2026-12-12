@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import * as db from '../db'
 import { Header, Photo, Sheet, go, Empty, back, Icon, ProductCard, Chips } from '../ui'
 import { ItemReceipts, addReceipts, PickFiles } from './Receipts'
-import { eur, unitPrice, linePrice, changePct, discountPct, fmtDate, ago, fit, dimsText } from '../util'
+import { eur, unitPrice, linePrice, changePct, discountPct, fmtDate, ago, fit, dimsText, linkIssue } from '../util'
 
 function Chart({ points }) {
   const pts = points.filter(p => p.price != null)
@@ -31,11 +31,13 @@ export default function ItemDetail({ data, api, id, household }) {
   const [hist, setHist] = useState([])
   const [buying, setBuying] = useState(false)
   const [target, setTarget] = useState(false)
+  const [manual, setManual] = useState(false)
   useEffect(() => { db.history(id).then(setHist) }, [id, it?.last_checked])
   if (!it) return <div className="page"><Header title="Mueble" onBack /><Empty title="No encontrado">Puede que se haya eliminado.</Empty></div>
   const room = data.rooms.find(r => r.id === it.room_id)
   const list = data.lists.find(l => l.id === it.list_id)
   const ch = changePct(it), disc = discountPct(it)
+  const issue = linkIssue(it)
   const space = (data.spaces || []).find(sp => sp.id === it.space_id)
   const fitRes = fit(it, space)
   const coupons = (data.coupons || []).filter(c => !c.used && it.store && c.store.toLowerCase() === it.store.toLowerCase() && (!c.expires || c.expires >= new Date().toISOString().slice(0, 10)))
@@ -71,8 +73,9 @@ export default function ItemDetail({ data, api, id, household }) {
             {it.in_stock && it.stock_text !== 'Pocas unidades' && <span className="fact">En stock</span>}
             {it.target_price && <span className="fact">Objetivo {eur(it.target_price)}</span>}
           </div>
-          {it.current_price == null && <p className="tiny muted">{it.noted_price == null ? 'Sin precio todavía' : 'Precio anotado a mano'}{it.url ? (it.last_error ? '' : it.last_checked ? '; no se encontró en la tienda' : '; se leerá de la tienda en unos minutos') : ''}.</p>}
-          {it.last_error && <p className="tiny warn-t">{it.last_error}. Puedes poner el precio a mano con el lápiz de arriba.</p>}
+          {it.current_price == null && !issue && <p className="tiny muted">{it.noted_price == null ? 'Sin precio todavía' : 'Precio anotado a mano'}{it.url ? (it.last_checked ? '; no se encontró en la tienda' : '; se leerá de la tienda en unos minutos') : ''}.</p>}
+          {issue && <div className={'issue ' + issue.kind}><Icon n={issue.kind === 'manual' ? 'edit' : 'bell'} /><p>{issue.text}{it.current_price != null && issue.kind === 'problem' ? ` Último precio leído: ${eur(it.current_price)}.` : ''}</p></div>}
+          {(issue?.kind === 'manual' || (it.current_price == null && it.url)) && <button className="btn small lime" style={{ marginBottom: 12 }} onClick={() => setManual(true)}><Icon n="edit" />Apuntar el precio de hoy</button>}
           <Chart points={hist} />
           <div className="actions">
             <button className="btn small" onClick={() => setTarget(true)}><Icon n="target" />{it.target_price ? 'Cambiar precio objetivo' : 'Avisarme si baja de…'}</button>
@@ -124,6 +127,7 @@ export default function ItemDetail({ data, api, id, household }) {
         if (discardAlts) for (const a of alts.filter(a => a.status === 'pending')) await api.save('items', a.id, { status: 'discarded' })
         setBuying(false)
       }} />}
+      {manual && <ManualPriceSheet it={it} onClose={() => setManual(false)} onSave={async v => { await api.save('items', id, { noted_price: v }); setManual(false); setTimeout(() => db.history(id).then(setHist), 800) }} />}
       {target && <TargetSheet it={it} onClose={() => setTarget(false)} onSave={async v => { await api.save('items', id, { target_price: v }); setTarget(false) }} />}
     </div>
   )
@@ -164,6 +168,20 @@ function TargetSheet({ it, onClose, onSave }) {
         <label>Precio objetivo (€)<input type="number" inputMode="decimal" value={v} onChange={e => setV(e.target.value)} autoFocus /></label>
         <button className="btn primary big" onClick={() => onSave(v === '' ? null : Number(v))}>Guardar</button>
         {it.target_price && <button className="btn" onClick={() => onSave(null)}>Quitar objetivo</button>}
+      </div>
+    </Sheet>
+  )
+}
+
+function ManualPriceSheet({ it, onClose, onSave }) {
+  const [v, setV] = useState('')
+  return (
+    <Sheet open onClose={onClose} title="Precio de hoy">
+      <div className="form">
+        <p className="muted tiny" style={{ margin: 0 }}>Mira el precio en la tienda y apúntalo. Se guarda con la fecha de hoy y cuenta para el gráfico y la tendencia.</p>
+        {it.url && <a className="btn small" href={it.url} target="_blank" rel="noopener noreferrer"><Icon n="link" />Abrir la tienda</a>}
+        <label>Precio (€)<input type="number" inputMode="decimal" step="0.01" value={v} onChange={e => setV(e.target.value)} placeholder={it.noted_price != null ? String(it.noted_price) : ''} autoFocus /></label>
+        <button className="btn primary big" disabled={v === ''} onClick={() => onSave(Number(v))}>Guardar</button>
       </div>
     </Sheet>
   )

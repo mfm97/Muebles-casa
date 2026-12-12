@@ -1,5 +1,5 @@
 import { Header, go, Empty, Icon, ProductCard, Collage, Meter } from '../ui'
-import { eur, paid, linePrice, pendingPlan, changePct, discountPct, ago, findDuplicates } from '../util'
+import { eur, paid, linePrice, pendingPlan, changePct, discountPct, ago, findDuplicates, linkIssue } from '../util'
 import { describe } from './Alerts'
 
 const SHADES = ['var(--lime)', '#9fbf3a', '#6e8a24', '#c9c4b8', '#a39d90', '#7d776b', '#5a554b', '#e8e2d0', '#d0c8b0']
@@ -79,6 +79,13 @@ export default function Home({ data, household, user }) {
           <button className="newsbar" onClick={() => go('/ajustes')}>
             <span className="avatar sm"><Icon n="copy" style={{ width: 16 }} /></span>
             <span><b>{n} {n === 1 ? 'mueble repetido' : 'muebles repetidos'}</b><small>Tócalo para quitarlos sin perder datos</small></span>
+            <Icon n="back" style={{ transform: 'rotate(180deg)', width: 18 }} />
+          </button>) })()}
+
+        {(() => { const iss = data.items.map(linkIssue), prob = iss.filter(x => x?.kind === 'problem').length, man = iss.filter(x => x?.kind === 'manual').length; return (prob > 0 || man > 0) && (
+          <button className="newsbar" onClick={() => go(prob ? '/lista/revisar' : '/lista/amano')}>
+            <span className="avatar sm"><Icon n="bell" style={{ width: 16 }} /></span>
+            <span><b>{prob ? `${prob} ${prob === 1 ? 'mueble para revisar' : 'muebles para revisar'}` : `${man} ${man === 1 ? 'precio' : 'precios'} a mano`}</b><small>{prob ? 'Enlaces rotos, sin precio o agotados' : 'Tiendas que no dejan leer el precio: apúntalo tú'}{prob && man ? ` · ${man} con precio a mano` : ''}</small></span>
             <Icon n="back" style={{ transform: 'rotate(180deg)', width: 18 }} />
           </button>) })()}
 

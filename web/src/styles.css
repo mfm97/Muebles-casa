@@ -221,3 +221,6 @@ button,a,label,input,select,textarea{touch-action:manipulation}
 .icon-btn.sm{width:36px;height:36px;flex:none}
 .btn.disabled{opacity:.6;pointer-events:none}
 .clear-all{margin:14px auto 0;display:flex}
+.issue{display:flex;gap:10px;align-items:flex-start;border-radius:14px;padding:12px;margin:10px 0;font-size:14px;line-height:1.35}
+.issue p{margin:0}.issue svg{width:18px;height:18px;flex:none;margin-top:1px}
+.issue.problem{background:#fff1e6;color:#8a3d00}.issue.manual{background:var(--surf2,#eee)}

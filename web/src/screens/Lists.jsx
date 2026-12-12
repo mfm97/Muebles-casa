@@ -1,10 +1,12 @@
 import { useState } from 'react'
 import { Header, go, Empty, Sheet, Icon, ProductCard } from '../ui'
-import { eur, linePrice, paid, changePct, discountPct } from '../util'
+import { eur, linePrice, paid, changePct, discountPct, linkIssue } from '../util'
 
 const SMART = [
   ['pendientes', 'bag', 'Todo lo pendiente', i => i.status === 'pending'],
   ['ofertas', 'spark', 'En oferta o más baratos', i => i.status === 'pending' && ((changePct(i) ?? 0) <= -1 || (discountPct(i) ?? 0) >= 1)],
+  ['revisar', 'bell', 'Para revisar (enlaces rotos o agotados)', i => linkIssue(i)?.kind === 'problem'],
+  ['amano', 'edit', 'Precio a mano (la tienda no deja leerlo)', i => linkIssue(i)?.kind === 'manual'],
   ['sinprecio', 'euro', 'Sin precio', i => i.status === 'pending' && linePrice(i) == null],
   ['comprados', 'check', 'Comprados', i => i.status === 'bought'],
 ]

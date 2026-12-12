@@ -1,4 +1,4 @@
--- Esquema de la app de muebles. Idempotente: se puede ejecutar varias veces. (v9)
+-- Esquema de la app de muebles. Idempotente: se puede ejecutar varias veces. (v10)
 
 create extension if not exists pgcrypto;
 
@@ -584,3 +584,38 @@ create policy tickets_sel on storage.objects for select to authenticated
 drop policy if exists tickets_ins on storage.objects;
 create policy tickets_ins on storage.objects for insert to authenticated
   with check (bucket_id = 'tickets' and public.is_member(((storage.foldername(name))[1])::uuid));
+
+-- ── Seguimiento básico: precio del día en que se guarda, precios a mano y estado del enlace ──
+alter table public.price_history add column if not exists manual boolean not null default false;
+alter table public.items add column if not exists link_status text;            -- ok, blocked, gone, no_price, error
+alter table public.items add column if not exists fail_count int not null default 0;
+alter table public.notification_prefs add column if not exists link_problem boolean not null default true;
+
+-- Primer punto del historial = precio del día en que se guarda; y cada precio puesto a mano también cuenta
+create or replace function public.log_manual_price() returns trigger
+language plpgsql security definer set search_path = public as $$
+declare p numeric;
+begin
+  if tg_op = 'INSERT' then
+    p := coalesce(new.current_price, new.noted_price);
+    if p is not null then
+      insert into price_history(item_id, price, regular_price, in_stock, manual)
+      values (new.id, p, new.regular_price, new.in_stock, new.current_price is null);
+    end if;
+  elsif new.noted_price is distinct from old.noted_price and new.noted_price is not null and auth.uid() is not null
+        and new.current_price is null then
+    insert into price_history(item_id, price, manual) values (new.id, new.noted_price, true);
+  end if;
+  return new;
+end $$;
+drop trigger if exists items_manual_price on public.items;
+create trigger items_manual_price after insert or update of noted_price on public.items
+  for each row execute function public.log_manual_price();
+
+-- Muebles guardados antes de esto: el precio anotado pasa a ser el punto del día en que se guardaron
+insert into public.price_history(item_id, price, manual, checked_at)
+select i.id, i.noted_price, true, i.created_at from public.items i
+where i.noted_price is not null
+  and not exists (select 1 from public.price_history h where h.item_id = i.id and h.checked_at <= i.created_at + interval '10 minutes');
+update public.items set link_status = case when last_error like '%no deja leer%' then 'blocked' when last_error like '%no existe%' then 'gone' else link_status end
+where link_status is null and last_error is not null;

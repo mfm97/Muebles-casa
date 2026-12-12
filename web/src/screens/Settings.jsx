@@ -5,7 +5,7 @@ import seed from '../seed.json'
 import { downloadBackup } from '../backup'
 import { storeFromUrl, itemKey, findDuplicates, previewPatch, pool } from '../util'
 
-const DEF = { partner_activity: true, price_down: true, price_up: false, discount: true, target_reached: true, low_stock: true, back_in_stock: true, min_change_pct: 0 }
+const DEF = { partner_activity: true, price_down: true, price_up: false, discount: true, target_reached: true, low_stock: true, back_in_stock: true, link_problem: true, min_change_pct: 0 }
 
 export default function Settings({ data, api, user, household }) {
   const prefs = { ...DEF, ...(data.notification_prefs.find(p => p.user_id === user.id) || {}) }
@@ -121,6 +121,8 @@ export default function Settings({ data, api, user, household }) {
         <Toggle label="Se alcance mi precio objetivo" checked={prefs.target_reached} onChange={v => api.savePrefs({ target_reached: v })} />
         <Toggle label="Queden pocas unidades o se agote" checked={prefs.low_stock} onChange={v => api.savePrefs({ low_stock: v })} />
         <Toggle label="Vuelva a haber stock" checked={prefs.back_in_stock} onChange={v => api.savePrefs({ back_in_stock: v })} />
+        <Toggle label="Un enlace deje de funcionar" hint="La página desaparece o ya no muestra el precio" checked={prefs.link_problem} onChange={v => api.savePrefs({ link_problem: v })} />
+        <Toggle label="Un enlace deje de funcionar" hint="La página desaparece o ya no muestra el precio" checked={prefs.link_problem} onChange={v => api.savePrefs({ link_problem: v })} />
         <label className="inline">Solo si el cambio es de al menos
           <select value={prefs.min_change_pct} onChange={e => api.savePrefs({ min_change_pct: Number(e.target.value) })}>
             {[0, 3, 5, 10, 15, 20].map(v => <option key={v} value={v}>{v ? v + ' %' : 'cualquier cambio'}</option>)}
