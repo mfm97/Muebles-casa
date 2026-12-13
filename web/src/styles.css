@@ -224,3 +224,9 @@ button,a,label,input,select,textarea{touch-action:manipulation}
 .issue{display:flex;gap:10px;align-items:flex-start;border-radius:14px;padding:12px;margin:10px 0;font-size:14px;line-height:1.35}
 .issue p{margin:0}.issue svg{width:18px;height:18px;flex:none;margin-top:1px}
 .issue.problem{background:#fff1e6;color:#8a3d00}.issue.manual{background:var(--surf2,#eee)}
+.coupon code.deal-tag{background:var(--ink);color:var(--lime)}
+.coupon a.icon-btn{display:grid;place-items:center}
+.coupon.c2{display:grid;grid-template-columns:auto 1fr;align-items:center;gap:8px 10px}
+.coupon.c2 div.c-act{display:flex;flex-direction:row;justify-content:flex-end;align-items:center;gap:4px}
+.coupon.c2 .c-txt{grid-column:1/-1}
+.coupon.c2 code{max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}

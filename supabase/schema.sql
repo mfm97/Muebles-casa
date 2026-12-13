@@ -1,4 +1,4 @@
--- Esquema de la app de muebles. Idempotente: se puede ejecutar varias veces. (v10)
+-- Esquema de la app de muebles. Idempotente: se puede ejecutar varias veces. (v11)
 
 create extension if not exists pgcrypto;
 
@@ -619,3 +619,12 @@ where i.noted_price is not null
   and not exists (select 1 from public.price_history h where h.item_id = i.id and h.checked_at <= i.created_at + interval '10 minutes');
 update public.items set link_status = case when last_error like '%no deja leer%' then 'blocked' when last_error like '%no existe%' then 'gone' else link_status end
 where link_status is null and last_error is not null;
+
+-- ── Descuentos encontrados solos: avisos de la propia web y cupones de Chollometro ──
+alter table public.coupons alter column code drop not null;
+alter table public.coupons add column if not exists source text not null default 'manual';   -- manual, web, chollometro
+alter table public.coupons add column if not exists kind text not null default 'code';        -- code (hay que poner un código) o deal (oferta sin código)
+alter table public.coupons add column if not exists url text;
+alter table public.coupons add column if not exists ext_id text;
+alter table public.coupons add column if not exists last_seen timestamptz;
+create unique index if not exists coupons_ext_idx on public.coupons(household_id, ext_id);

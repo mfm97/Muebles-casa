@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import * as db from '../db'
 import { Header, Photo, Sheet, go, Empty, back, Icon, ProductCard, Chips } from '../ui'
+import { CouponRow, activeCoupons } from './Coupons'
 import { ItemReceipts, addReceipts, PickFiles } from './Receipts'
 import { eur, unitPrice, linePrice, changePct, discountPct, fmtDate, ago, fit, dimsText, linkIssue } from '../util'
 
@@ -40,7 +41,7 @@ export default function ItemDetail({ data, api, id, household }) {
   const issue = linkIssue(it)
   const space = (data.spaces || []).find(sp => sp.id === it.space_id)
   const fitRes = fit(it, space)
-  const coupons = (data.coupons || []).filter(c => !c.used && it.store && c.store.toLowerCase() === it.store.toLowerCase() && (!c.expires || c.expires >= new Date().toISOString().slice(0, 10)))
+  const coupons = activeCoupons((data.coupons || []).filter(c => !c.used && it.store && c.store.toLowerCase() === it.store.toLowerCase() && (!c.expires || c.expires >= new Date().toISOString().slice(0, 10))))
   const alts = it.option_group ? data.items.filter(i => i.option_group === it.option_group && i.room_id === it.room_id && i.id !== it.id) : []
   return (
     <div className="page" style={{ paddingBottom: 110 }}>
@@ -95,11 +96,9 @@ export default function ItemDetail({ data, api, id, household }) {
       )}
       {it.status === 'pending' && coupons.length > 0 && (
         <section className="card">
-          <p className="eyebrow">Códigos de {it.store}</p>
-          {coupons.map(c => (
-            <div key={c.id} className="coupon"><code>{c.code}</code><div>{c.description && <span>{c.description}</span>}{c.expires && <small>Hasta el {fmtDate(c.expires)}</small>}</div>
-              <button className="icon-btn" aria-label="Copiar" onClick={() => navigator.clipboard?.writeText(c.code)}><Icon n="copy" /></button></div>
-          ))}
+          <p className="eyebrow">Descuentos en {it.store}</p>
+          {coupons.slice(0, 4).map(c => <CouponRow key={c.id} c={c} onHide={() => api.save('coupons', c.id, { used: true })} />)}
+          {coupons.length > 4 && <a className="tiny" href="#/cupones">Ver los {coupons.length}</a>}
         </section>
       )}
       {alts.length > 0 && (<>
