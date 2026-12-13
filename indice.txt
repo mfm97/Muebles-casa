@@ -1,0 +1,8 @@
+1 200 https://www.chollometro.com/robots.txt
+2 200 https://www.chollometro.com/rss/nuevos
+3 200 https://www.chollometro.com/cupones/sklum.com
+4 200 https://www.chollometro.com/cupones/ikea.com
+5 200 https://www.chollometro.com/search?q=sklum
+6 404 https://www.chollometro.com/rss/search?q=sklum
+7 200 https://www.sklum.com/es/
+8 200 https://decowood.com/
