@@ -240,6 +240,8 @@ def save_promos(conn):
         try:
             page, offers = promos.chollometro(domain, store)
             for o in offers:
+                if not o["code"]:
+                    continue  # Marc solo quiere códigos que se puedan copiar, no ofertas sueltas
                 desc = o["title"] + (f" ({o['terms']})" if o["terms"] else "")
                 lst.append({"ext": f"ch:{o['id']}", "store": store, "code": o["code"], "description": desc[:300],
                             "kind": o["kind"] if o["code"] or o["kind"] == "deal" else "code", "source": "chollometro",
@@ -278,7 +280,7 @@ def save_promos(conn):
         # Los encontrados solos que ya no aparecen en ningún sitio desde hace 2 días se quitan
         with conn.cursor() as cur:
             cur.execute("""delete from coupons where household_id = %s and source <> 'manual' and not used
-                           and last_seen < now() - interval '2 days'""", (h["household_id"],))
+                           and (last_seen < now() - interval '2 days' or code is null)""", (h["household_id"],))
     print(f"::notice title=Descuentos::{total} descuentos vistos, {new} códigos nuevos. "
           + " · ".join(f"{k}: {len(v)}" for k, v in found.items()))
 

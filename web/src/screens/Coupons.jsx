@@ -5,7 +5,7 @@ import { fmtDate } from '../util'
 const SRC = { web: 'Visto en la web de la tienda', chollometro: 'De Chollometro', manual: 'Guardado por vosotros' }
 const ORDER = { manual: 0, web: 1, chollometro: 2 }
 export const activeCoupons = (list, today = new Date().toISOString().slice(0, 10)) =>
-  list.filter(c => !(c.source !== 'manual' && c.used) && !(c.source !== 'manual' && c.expires && c.expires < today))
+  list.filter(c => c.code && !(c.source !== 'manual' && c.used) && !(c.source !== 'manual' && c.expires && c.expires < today))
     .sort((a, b) => (a.kind === 'deal') - (b.kind === 'deal') || ORDER[a.source || 'manual'] - ORDER[b.source || 'manual'])
 
 // Una fila de código u oferta
