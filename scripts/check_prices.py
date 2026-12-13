@@ -18,6 +18,8 @@ import requests
 from bs4 import BeautifulSoup
 from psycopg.rows import dict_row
 
+import promos
+
 UA = (
     "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 "
     "(KHTML, like Gecko) Chrome/131.0 Mobile Safari/537.36"
@@ -218,12 +220,97 @@ def send_push(sub, payload):
         return True
 
 
+WEB_PROMOS = {}  # tienda → {código: texto} vistos hoy en sus páginas
+
+
+def save_promos(conn):
+    """Guarda los descuentos encontrados (web de la tienda + Chollometro) en cada casa que siga esa tienda."""
+    with conn.cursor(row_factory=dict_row) as cur:
+        cur.execute("""select household_id, array_agg(distinct url) urls from items
+                       where status = 'pending' and url is not null and url <> '' group by household_id""")
+        homes = cur.fetchall()
+    found = {}  # dominio → lista de cupones
+    hosts = {urlparse(u).netloc.lower() for h in homes for u in h["urls"]}
+    for host in sorted(hosts):
+        store = store_from_url("https://" + host)
+        lst = [{"ext": f"web:{host}:{c}", "store": store, "code": c, "description": t, "kind": "code",
+                "source": "web", "url": "https://" + host + "/", "expires": None}
+               for c, t in WEB_PROMOS.get(host, {}).items()]
+        domain = re.sub(r"^www\.", "", host)
+        try:
+            page, offers = promos.chollometro(domain, store)
+            for o in offers:
+                desc = o["title"] + (f" ({o['terms']})" if o["terms"] else "")
+                lst.append({"ext": f"ch:{o['id']}", "store": store, "code": o["code"], "description": desc[:300],
+                            "kind": o["kind"] if o["code"] or o["kind"] == "deal" else "code", "source": "chollometro",
+                            "url": page, "expires": o["expires"]})
+            time.sleep(2)
+        except Exception as e:
+            print(f"Chollometro {domain}: {e}")
+        found[host] = lst
+    total = new = 0
+    for h in homes:
+        my_hosts = {urlparse(u).netloc.lower() for u in h["urls"]}
+        with conn.cursor() as cur:
+            cur.execute("select count(*) from coupons where household_id = %s and source <> 'manual'", (h["household_id"],))
+            first_time = cur.fetchone()[0] == 0  # la primera vez no se avisa de todo de golpe
+        sent = 0
+        for host in my_hosts:
+            for c in found.get(host, []):
+                with conn.cursor() as cur:
+                    cur.execute("""insert into coupons(household_id, store, code, description, expires, source, kind, url, ext_id, last_seen)
+                                   values (%s,%s,%s,%s,%s,%s,%s,%s,%s,now())
+                                   on conflict (household_id, ext_id) do update set last_seen = now(), description = excluded.description,
+                                     code = coalesce(excluded.code, coupons.code), expires = excluded.expires
+                                   returning (xmax = 0) as inserted""",
+                                (h["household_id"], c["store"], c["code"], c["description"], c["expires"], c["source"],
+                                 c["kind"], c["url"], c["ext"]))
+                    inserted = cur.fetchone()[0]
+                total += 1
+                if inserted and c["code"]:
+                    new += 1
+                    if first_time or sent >= 3:
+                        continue
+                    sent += 1
+                    notify_household(conn, h["household_id"], "discount",
+                                     f"🏷️ Nuevo código en {c['store']}: {c['code']}", c["description"][:160],
+                                     "#/cupones")
+        # Los encontrados solos que ya no aparecen en ningún sitio desde hace 2 días se quitan
+        with conn.cursor() as cur:
+            cur.execute("""delete from coupons where household_id = %s and source <> 'manual' and not used
+                           and last_seen < now() - interval '2 days'""", (h["household_id"],))
+    print(f"::notice title=Descuentos::{total} descuentos vistos, {new} códigos nuevos. "
+          + " · ".join(f"{k}: {len(v)}" for k, v in found.items()))
+
+
+def notify_household(conn, household_id, pref, title, body, path):
+    """Aviso (en la app y al móvil) a cada persona de la casa que tenga activado ese tipo de aviso."""
+    with conn.cursor(row_factory=dict_row) as cur:
+        cur.execute("""select m.user_id, p.* from members m left join notification_prefs p on p.user_id = m.user_id
+                       where m.household_id = %s""", (household_id,))
+        for u in cur.fetchall():
+            if u.get(pref) is False:
+                continue
+            cur.execute("insert into notifications(household_id,user_id,kind,title,body) values (%s,%s,%s,%s,%s)",
+                        (household_id, u["user_id"], pref, title, body))
+            cur.execute("select * from push_subscriptions where user_id=%s", (u["user_id"],))
+            for sub in cur.fetchall():
+                if not send_push(sub, {"title": title, "body": body, "tag": "cupon-" + title[-20:],
+                                       "url": os.environ.get("APP_URL", "./") + path}):
+                    cur.execute("delete from push_subscriptions where id=%s", (sub["id"],))
+
+
 def process(conn, item):
     for k in ("current_price", "regular_price", "target_price", "noted_price"):
         if item.get(k) is not None:
             item[k] = float(item[k])
     url = item["url"]
     html, final_url = fetch(url)
+    try:
+        for code, text in promos.find_web_promos(html):
+            WEB_PROMOS.setdefault(urlparse(url).netloc.lower(), {})[code] = text
+    except Exception as e:
+        print(f"Promos: {e}")
     data = parse_product(html, url)
     price = data["price"]
     changes = []
@@ -437,6 +524,11 @@ def main():
                     print(f"No se pudo avisar: {e2}")
             print(f"FAIL {item['name'][:50]:50} {e}")
     print(f"Hecho: {ok} bien, {fail} con error")
+    if not pending_only:
+        try:
+            save_promos(conn)
+        except Exception as e:
+            print(f"No se pudieron guardar los descuentos: {e}")
     if items:
         lines = [f"{k}: {v[0]} con precio, {v[1]} sin precio. {v[2]}" for k, v in sorted(by_store.items())]
         print("::notice title=Resumen tiendas::" + "%0A".join(lines).replace("::", ":"))
