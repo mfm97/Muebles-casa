@@ -236,7 +236,7 @@ def save_promos(conn):
         lst = [{"ext": f"web:{host}:{c}", "store": store, "code": c, "description": t, "kind": "code",
                 "source": "web", "url": "https://" + host + "/", "expires": None}
                for c, t in WEB_PROMOS.get(host, {}).items()]
-        domain = re.sub(r"^www\.", "", host)
+        domain = next((k for k in STORE_NAMES if k in host), ".".join(host.split(".")[-2:]))  # applink.ikea.com → ikea.com
         try:
             page, offers = promos.chollometro(domain, store)
             for o in offers:
