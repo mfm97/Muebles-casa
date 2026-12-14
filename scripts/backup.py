@@ -1,4 +1,4 @@
-"""Copia de seguridad: todos los datos de la app (y, si hay clave, los archivos de tickets y fotos) en una carpeta.
+"""Copia de seguridad: todos los datos de la app (y, si hay clave, los archivos de tickets y fotos de la casa de Marc) en una carpeta.
 
 Uso: python scripts/backup.py <carpeta_destino>
 Necesita DATABASE_URL. Con SUPABASE_URL y SUPABASE_SECRET_KEY descarga además los archivos guardados (tickets y fotos).
@@ -43,7 +43,12 @@ def main(dest):
             json.dump({"fecha": datetime.datetime.now(datetime.timezone.utc).isoformat(), "tablas": datos},
                       f, ensure_ascii=False, indent=1, default=default)
         try:
-            cur.execute("select bucket_id, name from storage.objects where bucket_id in ('tickets', 'fotos')")
+            # Archivos: solo los de las casas sin límites (la de Marc). Los de amigos y conocidos ocuparían
+            # demasiado en el repositorio; sus datos sí van en datos.json.
+            cur.execute("""select o.bucket_id, o.name from storage.objects o
+                           where o.bucket_id in ('tickets', 'fotos')
+                             and exists (select 1 from public.households h
+                                         where h.unlimited and o.name like h.id::text || '/%')""")
             objetos = cur.fetchall()
         except Exception as e:
             print(f"Aviso: no se pudo listar los archivos: {e}")

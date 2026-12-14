@@ -11,6 +11,7 @@ import os
 import re
 import sys
 import time
+from concurrent.futures import ThreadPoolExecutor
 from urllib.parse import urlparse
 
 import psycopg
@@ -302,18 +303,50 @@ def notify_household(conn, household_id, pref, title, body, path):
                     cur.execute("delete from push_subscriptions where id=%s", (sub["id"],))
 
 
-def process(conn, item):
+def read(url):
+    """Descarga y lee una página. Devuelve lo leído (o el error) sin guardar el HTML, que ocupa mucho."""
+    try:
+        html, _final = fetch(url)
+        try:
+            found = list(promos.find_web_promos(html))
+        except Exception as e:
+            print(f"Promos: {e}")
+            found = []
+        return {"data": parse_product(html, url), "promos": found}
+    except Exception as e:
+        return {"error": str(e)}
+
+
+def read_all(urls, pause=2.5, workers=8):
+    """Lee cada enlace una sola vez aunque lo sigan varias casas. Las tiendas se leen a la vez,
+    pero dentro de cada tienda de una en una y con pausas, para no molestar."""
+    by_host = {}
+    for u in dict.fromkeys(urls):
+        by_host.setdefault(urlparse(u).netloc.lower(), []).append(u)
+    out = {}
+
+    def one_store(lst):
+        for i, u in enumerate(lst):
+            if i:
+                time.sleep(pause)
+            out[u] = read(u)
+
+    with ThreadPoolExecutor(max_workers=workers) as ex:
+        list(ex.map(one_store, by_host.values()))
+    return out
+
+
+def process(conn, item, got=None):
     for k in ("current_price", "regular_price", "target_price", "noted_price"):
         if item.get(k) is not None:
             item[k] = float(item[k])
     url = item["url"]
-    html, final_url = fetch(url)
-    try:
-        for code, text in promos.find_web_promos(html):
-            WEB_PROMOS.setdefault(urlparse(url).netloc.lower(), {})[code] = text
-    except Exception as e:
-        print(f"Promos: {e}")
-    data = parse_product(html, url)
+    got = got or read(url)
+    if "error" in got:
+        raise RuntimeError(got["error"])
+    for code, text in got["promos"]:
+        WEB_PROMOS.setdefault(urlparse(url).netloc.lower(), {})[code] = text
+    data = got["data"]
     price = data["price"]
     changes = []
     old = item["current_price"]
@@ -479,23 +512,21 @@ def main():
         cur.execute(q + " order by store, created_at")
         items = cur.fetchall()
     push_activity(conn)
-    try:
-        with conn.cursor() as cur:
-            cur.execute("delete from changes where at < now() - interval '15 days'")
-        conn.commit()
-    except Exception as e:
-        print(f"No se pudo limpiar el historial: {e}")
-    print(f"Revisando {len(items)} muebles")
-    last_host = None
+    if not pending_only:
+        try:
+            with conn.cursor() as cur:
+                cur.execute("select public.housekeeping()")
+                print(f"Limpieza: {cur.fetchone()[0]}")
+        except Exception as e:
+            print(f"No se pudo limpiar el historial: {e}")
+    urls = [i["url"] for i in items]
+    print(f"Revisando {len(items)} muebles ({len(set(urls))} enlaces distintos)")
+    pages = read_all(urls)
     ok = fail = 0
     by_store = {}
     for item in items:
-        host = urlparse(item["url"]).netloc
-        if host == last_host:
-            time.sleep(3)  # sin prisas con la misma tienda
-        last_host = host
         try:
-            changes, got_price = process(conn, item)
+            changes, got_price = process(conn, item, pages.get(item["url"]))
             deliver(conn, item, changes)
             ok += 1
             st = by_store.setdefault(store_from_url(item["url"]), [0, 0, ""])

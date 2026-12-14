@@ -24,6 +24,10 @@ jobs:
             r=$(psql "$DATABASE_URL" -At -c "begin; select set_config('request.jwt.claim.sub', (select user_id::text from members limit 1), true); select set_config('request.jwt.claims', json_build_object('sub', (select user_id from members limit 1))::text, true); select left(public.preview_url('$u')::text, 300); rollback;" | tail -2 | head -1)
             echo "::notice title=Lectura inmediata::$r"
           done
+      - name: Comprobar si el registro pide confirmar el email
+        run: |
+          s=$(curl -s "https://jpgnxlykwbaviiifcumv.supabase.co/auth/v1/settings" -H "apikey: sb_publishable_DPJba5hYX2ic1a2Ke4TMuw_21Uv7rhn")
+          echo "::notice title=Registro::mailer_autoconfirm=$(echo "$s" | jq -r .mailer_autoconfirm) disable_signup=$(echo "$s" | jq -r .disable_signup)"
       - name: Revisar ya los muebles pendientes
         env: { GH_TOKEN: '${{ github.token }}' }
         run: gh workflow run prices.yml -f modo=pendientes || true
