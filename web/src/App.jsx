@@ -15,6 +15,7 @@ import Spending from './screens/Spending'
 import Planner from './screens/Planner'
 import Settings from './screens/Settings'
 import Alerts from './screens/Alerts'
+import Admin from './screens/Admin'
 
 function useHash() {
   const [h, setH] = useState(location.hash.slice(1) || '/')
@@ -139,6 +140,7 @@ export default function App() {
     case 'plan': screen = <Planner {...props} />; tab = ''; break
     case 'ajustes': screen = <Settings {...props} />; break
     case 'avisos': screen = <Alerts {...props} />; tab = ''; break
+    case 'admin': screen = <Admin {...props} />; tab = ''; break
     default: screen = <Home {...props} />
   }
   const seen = localStorage.getItem('novedadesVistas') || ''

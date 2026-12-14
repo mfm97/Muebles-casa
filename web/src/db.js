@@ -65,7 +65,7 @@ export const auth = {
     if (DEMO) return auth.signIn(email, password)
     const { data, error } = await supabase.auth.signUp({ email, password, options: { emailRedirectTo: location.origin + location.pathname } })
     if (error) throw new Error(traducir(error.message))
-    if (!data.session) throw new Error('Te hemos enviado un email para confirmar la cuenta. Ábrelo y vuelve a entrar.')
+    if (!data.session) throw new Error('Te hemos enviado un email para confirmar la cuenta. Ábrelo y vuelve a entrar. Si no llega, avisa a quien te pasó la app.')
     return data.user
   },
   async signOut() {
@@ -80,6 +80,9 @@ function traducir(m) {
   if (/already registered/i.test(m)) return 'Ese email ya tiene cuenta: usa "Entrar"'
   if (/at least 6/i.test(m)) return 'La contraseña debe tener al menos 6 caracteres'
   if (/Email not confirmed/i.test(m)) return 'Confirma tu email (revisa tu bandeja de entrada)'
+  if (/rate limit|too many/i.test(m)) return 'Demasiados intentos seguidos. Espera unos minutos.'
+  if (/row-level security|violates.*policy/i.test(m)) return 'No hay sitio para más archivos en vuestra casa. Borra tickets o fotos que no necesitéis.'
+  if (/maximum allowed size|exceeded the maximum|Payload too large/i.test(m)) return 'El archivo es demasiado grande'
   return m
 }
 
@@ -154,13 +157,13 @@ export async function history(itemId) {
   return data || []
 }
 
-const DEFAULT_ROOMS = [['Salón-comedor', '🛋️'], ['Recibidor', '🚪'], ['Dormitorio principal', '🛏️'], ['Vestidor', '👗'],
-  ['Despacho / invitados', '💻'], ['Baños', '🛁'], ['Cocina', '🍳'], ['Terraza', '🌿'], ['Otros', '📦']]
+const DEFAULT_ROOMS = [['Salón', '🛋️'], ['Comedor', '🍽️'], ['Cocina', '🍳'], ['Dormitorio', '🛏️'],
+  ['Baño', '🛁'], ['Recibidor', '🚪'], ['Terraza', '🌿'], ['Otros', '📦']]
 
 export async function createHousehold(name, displayName, user) {
   if (DEMO) {
     const d = demoInit()
-    const h = { id: uid(), name: name || 'Nuestra casa', invite_code: 'DEMO42', budget: null, target_date: null }
+    const h = { id: uid(), name: name || 'Mi casa', invite_code: 'DEMO42', budget: null, target_date: null }
     d.households = [h]
     d.members = [{ household_id: h.id, user_id: user.id, display_name: displayName }]
     d.rooms = DEFAULT_ROOMS.map(([n, i], k) => ({ id: uid(), household_id: h.id, name: n, icon: i, position: k + 1 }))
@@ -175,8 +178,52 @@ export async function createHousehold(name, displayName, user) {
 export async function joinHousehold(code, displayName) {
   if (DEMO) throw new Error('En el modo de prueba no se puede unir a otra casa')
   const { data, error } = await supabase.rpc('join_household', { p_code: code, p_display_name: displayName })
-  if (error) throw new Error(/no válido/.test(error.message) ? 'Código no válido' : error.message)
+  if (error) throw new Error(error.message)
+  if (!data) throw new Error('Código no válido')
   return data
+}
+
+// ---------- Cuenta, uso y administración ----------
+async function rpc(name, args) {
+  const { data, error } = await supabase.rpc(name, args)
+  if (error) throw new Error(traducir(error.message))
+  return data
+}
+export async function myUsage(householdId) {
+  if (DEMO) return null
+  return rpc('my_usage', { p_household: householdId })
+}
+export const newInviteCode = householdId => rpc('new_invite_code', { p_household: householdId })
+export const adminStats = () => rpc('admin_stats')
+export const adminSetLimit = (key, value) => rpc('admin_set_limit', { p_key: key, p_value: value })
+export const adminSetUnlimited = (householdId, on) => rpc('admin_set_unlimited', { p_household: householdId, p_on: on })
+export const adminSetPassword = (email, password) => rpc('admin_set_password', { p_email: email, p_password: password })
+
+export async function checkInvite(code) {
+  if (DEMO) throw new Error('En el modo de prueba no se puede unir a otra casa')
+  return rpc('check_invite_code', { p_code: code })
+}
+
+// Borra los archivos (fotos y tickets) de una casa. Se usa cuando la casa va a desaparecer.
+export async function purgeHouseFiles(householdId) {
+  if (DEMO) return
+  for (const bucket of ['tickets', 'fotos']) {
+    for (;;) {
+      const { data } = await supabase.storage.from(bucket).list(householdId, { limit: 100 })
+      const names = (data || []).filter(f => f.id).map(f => `${householdId}/${f.name}`)
+      if (!names.length) break
+      const { error } = await supabase.storage.from(bucket).remove(names)
+      if (error) break
+    }
+  }
+}
+
+// Borra la cuenta. Si nadie más usa la casa, se borra entera (con sus archivos).
+export async function deleteAccount(household, members) {
+  if (DEMO) { localStorage.clear(); return }
+  if (members.length <= 1 && !household.unlimited) await purgeHouseFiles(household.id)
+  await rpc('delete_my_account')
+  await auth.signOut()
 }
 
 export async function uploadPhoto(file, householdId) {
@@ -184,11 +231,11 @@ export async function uploadPhoto(file, householdId) {
   if (DEMO) return await new Promise(res => { const r = new FileReader(); r.onload = () => res(r.result); r.readAsDataURL(small) })
   const path = `${householdId}/${uid()}.jpg`
   const { error } = await supabase.storage.from('fotos').upload(path, small, { contentType: 'image/jpeg' })
-  if (error) throw error
+  if (error) throw new Error(traducir(error.message))
   return supabase.storage.from('fotos').getPublicUrl(path).data.publicUrl
 }
 
-async function shrink(file, max = 1200, q = 0.82) {
+async function shrink(file, max = 1000, q = 0.8) {
   const img = await createImageBitmap(file)
   const s = Math.min(1, max / Math.max(img.width, img.height))
   const c = document.createElement('canvas')
@@ -318,14 +365,15 @@ export async function rewindTo(householdId, at) {
 // ---------- Tickets y facturas (almacén privado) ----------
 export async function uploadReceipt(file, householdId) {
   const isImg = file.type.startsWith('image/')
-  const blob = isImg ? await shrink(file, 2400, 0.86).catch(() => file) : file
+  // Fotos de tickets: 1600 px y calidad media se leen perfectamente y pesan ~250 KB (en vez de 3-5 MB)
+  const blob = isImg ? await shrink(file, 1600, 0.72).catch(() => file) : file
   const ext = isImg ? 'jpg' : (file.name.split('.').pop() || 'pdf').toLowerCase().slice(0, 5)
   const mime = isImg ? 'image/jpeg' : file.type || 'application/pdf'
-  if (blob.size > 15 * 1024 * 1024) throw new Error('El archivo es demasiado grande (máx. 15 MB)')
+  if (blob.size > 8 * 1024 * 1024) throw new Error('El archivo es demasiado grande (máx. 8 MB). Si es un PDF escaneado, prueba a hacerle una foto.')
   if (DEMO) return { path: await new Promise(res => { const r = new FileReader(); r.onload = () => res(r.result); r.readAsDataURL(blob) }), mime, file_name: file.name }
   const path = `${householdId}/${uid()}.${ext}`
   const { error } = await supabase.storage.from('tickets').upload(path, blob, { contentType: mime })
-  if (error) throw error
+  if (error) throw new Error(traducir(error.message))
   return { path, mime, file_name: file.name }
 }
 export async function receiptUrl(path) {

@@ -16,6 +16,11 @@ export default function Settings({ data, api, user, household }) {
   const me = data.members.find(m => m.user_id === user.id)
   const [myName, setMyName] = useState(me?.display_name || '')
   useEffect(() => { db.pushStatus().then(setPush).catch(() => setPush(false)) }, [])
+  const [usage, setUsage] = useState(null)
+  const nFiles = (data.receipts || []).length
+  useEffect(() => { db.myUsage(household.id).then(setUsage).catch(() => {}) }, [household.id, data.items.length, nFiles])
+  const admin = !!household.unlimited
+  const alone = data.members.length <= 1
   const support = db.pushSupport()
 
   async function togglePush(on) {
@@ -100,6 +105,38 @@ export default function Settings({ data, api, user, household }) {
       go('/')
     } catch (e) { alert('Error: ' + e.message) } finally { setBusy(false) }
   }
+  async function newCode() {
+    if (!confirm('El código actual dejará de servir. Quien ya está en la casa sigue dentro. ¿Creamos uno nuevo?')) return
+    try { await db.newInviteCode(household.id); await api.reload() } catch (e) { alert(e.message) }
+  }
+
+  async function joinOther() {
+    const code = prompt('Código de la casa a la que te quieres unir (te lo da tu pareja: Ajustes → Casa):')
+    if (!code?.trim()) return
+    setBusy(true)
+    try {
+      const name = await db.checkInvite(code)
+      if (!name) throw new Error('Código no válido')
+      if (name && household.invite_code === code.trim().toUpperCase()) throw new Error('Ese es el código de tu propia casa')
+      const n = data.items.length
+      const lose = alone && !admin
+      if (!confirm(`¿Unirte a "${name}"?` + (lose ? `\n\nTu casa actual "${household.name}"${n ? ` y sus ${n} muebles` : ''} se borrará, porque nadie más la usa.` : ''))) return
+      if (lose) await db.purgeHouseFiles(household.id)
+      await db.joinHousehold(code, myName)
+      location.hash = '#/'; location.reload()
+    } catch (e) { alert(e.message) } finally { setBusy(false) }
+  }
+
+  async function deleteAccount() {
+    const word = prompt(alone
+      ? `Se borrará tu cuenta y la casa "${household.name}" con todos sus muebles, tickets y fotos. No se puede deshacer.\n\nEscribe BORRAR para confirmar.`
+      : `Se borrará tu cuenta. La casa y sus muebles se quedan para ${data.members.filter(m => m.user_id !== user.id).map(m => m.display_name || 'tu pareja').join(', ')}.\n\nEscribe BORRAR para confirmar.`)
+    if (word?.trim().toUpperCase() !== 'BORRAR') return
+    setBusy(true)
+    try { await db.deleteAccount(household, data.members); location.hash = '#/'; location.reload() }
+    catch (e) { alert('No se pudo borrar: ' + e.message); setBusy(false) }
+  }
+
   const share = () => {
     const text = `Únete a "${household.name}" en nuestra app de muebles: ${location.origin + location.pathname} — crea tu cuenta y usa el código ${household.invite_code}`
     navigator.share ? navigator.share({ text }).catch(() => {}) : navigator.clipboard.writeText(text).then(() => alert('Copiado'))
@@ -122,7 +159,6 @@ export default function Settings({ data, api, user, household }) {
         <Toggle label="Queden pocas unidades o se agote" checked={prefs.low_stock} onChange={v => api.savePrefs({ low_stock: v })} />
         <Toggle label="Vuelva a haber stock" checked={prefs.back_in_stock} onChange={v => api.savePrefs({ back_in_stock: v })} />
         <Toggle label="Un enlace deje de funcionar" hint="La página desaparece o ya no muestra el precio" checked={prefs.link_problem} onChange={v => api.savePrefs({ link_problem: v })} />
-        <Toggle label="Un enlace deje de funcionar" hint="La página desaparece o ya no muestra el precio" checked={prefs.link_problem} onChange={v => api.savePrefs({ link_problem: v })} />
         <label className="inline">Solo si el cambio es de al menos
           <select value={prefs.min_change_pct} onChange={e => api.savePrefs({ min_change_pct: Number(e.target.value) })}>
             {[0, 3, 5, 10, 15, 20].map(v => <option key={v} value={v}>{v ? v + ' %' : 'cualquier cambio'}</option>)}
@@ -140,7 +176,13 @@ export default function Settings({ data, api, user, household }) {
         <button className="btn primary big" onClick={() => api.saveHousehold({ name: h.name, budget: h.budget === '' ? null : Number(h.budget), target_date: h.target_date || null })}>Guardar</button>
         <label>Tu nombre<input value={myName} onBlur={() => !db.DEMO && myName !== me?.display_name && db.supabase.from('members').update({ display_name: myName }).eq('user_id', user.id).eq('household_id', household.id).then(api.reload)} onChange={e => setMyName(e.target.value)} /></label>
         <p className="tiny">Personas: {data.members.map(m => m.display_name || 'Sin nombre').join(', ')}</p>
-        {!db.DEMO && <div className="invite"><span><small>Código para invitar</small><br /><b>{household.invite_code}</b></span><button className="btn small primary" onClick={share}><Icon n="share" />Compartir</button></div>}
+        {!db.DEMO && <div className="invite"><span><small>Código para invitar a tu pareja</small><br /><b>{household.invite_code}</b></span><button className="btn small primary" onClick={share}><Icon n="share" />Compartir</button></div>}
+        {!db.DEMO && <><button type="button" className="link tiny" onClick={newCode}>Cambiar el código</button>
+          <button type="button" className="link tiny" disabled={busy} onClick={joinOther}>Unirme a otra casa con un código</button></>}
+        {usage && !usage.unlimited && (
+          <p className="tiny muted">Espacio de la casa (la app es gratis y tiene un tope por casa): {usage.links} de {usage.max_links} muebles con enlace en seguimiento ·
+            {' '}{usage.items} de {usage.max_items} muebles · {String(usage.files_mb).replace('.', ',')} de {usage.max_files_mb} MB de tickets y fotos.</p>
+        )}
       </section>
 
       <section className="card">
@@ -149,19 +191,21 @@ export default function Settings({ data, api, user, household }) {
         <button className="row" onClick={() => go('/tickets')}><span className="row-i"><Icon n="receipt" /></span><div className="row-m"><b>Tickets y garantías</b></div></button>
         <button className="row" onClick={() => go('/cupones')}><span className="row-i"><Icon n="tag" /></span><div className="row-m"><b>Códigos de descuento</b></div></button>
         <button className="row" onClick={() => go('/varios')}><span className="row-i"><Icon n="layers" /></span><div className="row-m"><b>Añadir varios o importar una lista</b><small>Pega enlaces o una lista de texto con estancias y precios</small></div></button>
-        <button className="row" disabled={busy} onClick={importSeed}><span className="row-i"><Icon n="download" /></span><div className="row-m"><b>Importar nuestra lista original</b><small>{seed.length} muebles de vuestra lista de 12/12/2026</small></div></button>
+        {admin && <button className="row" disabled={busy} onClick={importSeed}><span className="row-i"><Icon n="download" /></span><div className="row-m"><b>Importar nuestra lista original</b><small>{seed.length} muebles de vuestra lista de 12/12/2026</small></div></button>}
+        {admin && !db.DEMO && <button className="row" onClick={() => go('/admin')}><span className="row-i"><Icon n="shield" /></span><div className="row-m"><b>Administrar la app</b><small>Quién la usa, cuánto ocupa, límites y contraseñas olvidadas</small></div></button>}
       </section>
 
       <section className="card">
         <h2>Ordenar la casa</h2>
         <button className="row" onClick={() => go('/atras')}><span className="row-i"><Icon n="undo" /></span><div className="row-m"><b>Volver atrás</b><small>Deja la casa como estaba hace 1 h, 6 h, 24 h…</small></div></button>
         <button className="row" disabled={busy || !dupCount} onClick={removeDups}><span className="row-i"><Icon n="copy" /></span><div className="row-m"><b>Quitar repetidos{dupCount ? ` (${dupCount})` : ''}</b><small>{dupCount ? 'Se queda el más completo de cada uno, sin perder medidas ni fotos' : 'No hay muebles repetidos'}</small></div></button>
-        <button className="row" disabled={busy} onClick={backup}><span className="row-i"><Icon n="download" /></span><div className="row-m"><b>Descargar copia de seguridad</b><small>{bprog ? 'Preparando… ' + bprog : 'Muebles en Excel, tickets y todos los datos en un ZIP. Además se guarda sola cada domingo.'}</small></div></button>
+        <button className="row" disabled={busy} onClick={backup}><span className="row-i"><Icon n="download" /></span><div className="row-m"><b>Descargar copia de seguridad</b><small>{bprog ? 'Preparando… ' + bprog : 'Muebles en Excel, tickets y todos los datos en un ZIP.' + (admin ? ' Además se guarda sola cada domingo.' : ' Descárgala de vez en cuando.')}</small></div></button>
         <button className="row" disabled={busy} onClick={refreshAll}><span className="row-i"><Icon n="ruler" /></span><div className="row-m"><b>Actualizar medidas y fotos</b><small>{prog ? 'Leyendo… ' + prog : 'Vuelve a leer los enlaces y rellena lo que falte'}</small></div></button>
         <button className="row danger" disabled={busy} onClick={resetAll}><span className="row-i"><Icon n="trash" /></span><div className="row-m"><b>Empezar de cero</b><small>Borra todos los muebles de la casa</small></div></button>
       </section>
       <section className="card">
         <button className="row" onClick={() => db.auth.signOut().then(() => location.reload())}><span className="row-i"><Icon n="out" /></span><div className="row-m"><b>Cerrar sesión</b><small>{db.DEMO ? 'Modo prueba' : user.email}</small></div></button>
+        {!db.DEMO && !admin && <button className="row danger" disabled={busy} onClick={deleteAccount}><span className="row-i"><Icon n="trash" /></span><div className="row-m"><b>Borrar mi cuenta</b><small>{alone ? 'Y la casa con todo lo que tiene' : 'La casa se queda para tu pareja'}</small></div></button>}
       </section>
       <p className="muted center tiny">Para instalarla: en iPhone, Safari → Compartir → "Añadir a pantalla de inicio". En Android, Chrome → menú ⋮ → "Instalar app".</p>
     </div>
